@@ -63,7 +63,7 @@ export function readChallengeCookie(request: Request, appOrigin: string): string
   return readCookie(request, challengeCookieName(appOrigin));
 }
 
-export function setCookie(name: string, value: string, appOrigin: string, seconds: number): string {
+function setCookie(name: string, value: string, appOrigin: string, seconds: number): string {
   const secure = appOrigin.startsWith('https://') ? '; Secure' : '';
   return `${name}=${value}; HttpOnly${secure}; SameSite=Lax; Path=/api; Max-Age=${seconds}`;
 }

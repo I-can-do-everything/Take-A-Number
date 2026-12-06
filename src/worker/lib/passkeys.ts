@@ -1,5 +1,5 @@
-import type { WebAuthnCredential } from '@simplewebauthn/server';
-import { fromBase64url } from './crypto';
+import type { VerifiedRegistrationResponse, WebAuthnCredential } from '@simplewebauthn/server';
+import { base64url, fromBase64url } from './crypto';
 
 /**
  * WebAuthn binds a credential to a host, not a port, which is why the rp id is
@@ -97,15 +97,29 @@ export async function insertPasskey(db: D1Database, key: NewPasskey): Promise<vo
     .run();
 }
 
-export async function touchPasskey(
-  db: D1Database,
-  credentialId: string,
-  counter: number,
-): Promise<void> {
-  await db
-    .prepare('UPDATE passkey SET counter = ?, last_used_at = ? WHERE credential_id = ?')
-    .bind(counter, Date.now(), credentialId)
-    .run();
+type RegistrationInfo = Extract<
+  VerifiedRegistrationResponse,
+  { verified: true }
+>['registrationInfo'];
+
+/**
+ * Turns a verified registration into a row. Every path that adds a passkey goes
+ * through here, so the public key is encoded the same way each time.
+ */
+export function passkeyFromRegistration(
+  businessId: string,
+  staffId: string,
+  info: RegistrationInfo,
+): NewPasskey {
+  return {
+    businessId,
+    staffId,
+    credentialId: info.credential.id,
+    publicKey: base64url(info.credential.publicKey),
+    counter: info.credential.counter,
+    transports: info.credential.transports ? JSON.stringify(info.credential.transports) : null,
+    backedUp: info.credentialBackedUp,
+  };
 }
 
 /** Shape the verifier expects. Transports are not needed for verification. */

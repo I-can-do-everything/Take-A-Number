@@ -16,8 +16,8 @@ import {
   readChallengeCookie,
   signChallenge,
 } from '../lib/challenge';
-import { base64url, sha256Hex } from '../lib/crypto';
-import { insertPasskey, webAuthnContext } from '../lib/passkeys';
+import { sha256Hex } from '../lib/crypto';
+import { insertPasskey, passkeyFromRegistration, webAuthnContext } from '../lib/passkeys';
 import { createSession, sessionCookie } from '../lib/session';
 
 const RP_NAME = 'Take a Number';
@@ -202,15 +202,7 @@ setupRoutes.post('/setup/finish', async (c) => {
     .bind(pending.staffId, businessId, pending.name, now)
     .run();
 
-  await insertPasskey(c.env.DB, {
-    businessId,
-    staffId: pending.staffId,
-    credentialId: info.credential.id,
-    publicKey: base64url(info.credential.publicKey),
-    counter: info.credential.counter,
-    transports: info.credential.transports ? JSON.stringify(info.credential.transports) : null,
-    backedUp: info.credentialBackedUp,
-  });
+  await insertPasskey(c.env.DB, passkeyFromRegistration(businessId, pending.staffId, info));
 
   const recoveryCodes = generateRecoveryCodes();
   for (const code of recoveryCodes) {

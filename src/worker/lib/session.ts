@@ -1,5 +1,5 @@
 import type { Role } from '../env';
-import { constantTimeEqual, randomToken, sha256Hex } from './crypto';
+import { randomToken, sha256Hex } from './crypto';
 
 const SESSION_HOURS = 12;
 const IDLE_DAYS = 7;
@@ -133,9 +133,4 @@ export async function resolveSession(
   if (staff.credential_version !== row.credential_version) return null;
 
   return row;
-}
-
-/** Session ids are opaque; this only exists so a test can compare tokens. */
-export function sameToken(a: string, b: string): boolean {
-  return constantTimeEqual(a, b);
 }

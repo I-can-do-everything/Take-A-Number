@@ -63,11 +63,14 @@ test('one person can set up the business, sign in, invite someone and recover', 
     expect(await response.json()).toEqual({ open: false });
   });
 
-  await test.step('the owner signs out and back in with the passkey', async () => {
-    await page.request.post('/api/auth/sign-out', {
-      headers: { Origin: 'http://localhost:5174' },
-    });
-    expect((await me(page)).status).toBe(401);
+  await test.step('the owner signs out from the header and back in with the passkey', async () => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign out' }).click();
+
+    await expect.poll(async () => (await me(page)).status).toBe(401);
+    await expect(
+      page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Staff sign-in' }),
+    ).toBeVisible();
 
     await page.goto('/sign-in');
     await page.getByRole('button', { name: 'Sign in with a passkey' }).click();
@@ -119,9 +122,9 @@ test('one person can set up the business, sign in, invite someone and recover', 
   });
 
   await test.step('a recovery code signs in once and asks for a new passkey', async () => {
-    await page.request.post('/api/auth/sign-out', {
-      headers: { Origin: 'http://localhost:5174' },
-    });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign out' }).click();
+    await expect.poll(async () => (await me(page)).status).toBe(401);
 
     // A lost passkey means a lost device, so this runs in a fresh browser: its
     // authenticator holds no credential for this site yet.

@@ -12,11 +12,7 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: true,
   reporter: [['list']],
-  use: {
-    baseURL: BASE,
-    trace: 'off',
-    video: 'off',
-  },
+  use: { baseURL: BASE },
   webServer: {
     // A development server may already be running for this project, and Vite
     // refuses a second one on the same project by default.

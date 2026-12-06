@@ -1,5 +1,6 @@
 import { Link, Outlet } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getJson, post } from './api';
 import { readTheme, type Theme, writeTheme } from './router';
 
 export function ThemeSwitch() {
@@ -28,6 +29,41 @@ export function ThemeSwitch() {
   );
 }
 
+/**
+ * The header only offers one of the two: an invitation to sign in, or a way out
+ * of the session that is already open.
+ */
+function Account() {
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    getJson('/api/me')
+      .then(() => {
+        if (live) setSignedIn(true);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function signOut() {
+    await post('/api/auth/sign-out').catch(() => undefined);
+    window.location.assign('/');
+  }
+
+  if (!signedIn) {
+    return <Link to="/sign-in">Staff sign-in</Link>;
+  }
+
+  return (
+    <button type="button" onClick={signOut}>
+      Sign out
+    </button>
+  );
+}
+
 export function Shell() {
   return (
     <>
@@ -40,7 +76,7 @@ export function Shell() {
         </Link>
         <nav className="band__nav" aria-label="Main">
           <Link to="/tokens">Design tokens</Link>
-          <Link to="/sign-in">Staff sign-in</Link>
+          <Account />
           <ThemeSwitch />
         </nav>
       </header>

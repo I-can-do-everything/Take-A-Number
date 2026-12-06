@@ -19,11 +19,12 @@ import {
   readChallengeCookie,
   signChallenge,
 } from '../lib/challenge';
-import { base64url, sha256Hex } from '../lib/crypto';
+import { sha256Hex } from '../lib/crypto';
 import {
   findPasskey,
   insertPasskey,
   listPasskeys,
+  passkeyFromRegistration,
   toWebAuthnCredential,
   webAuthnContext,
 } from '../lib/passkeys';
@@ -254,15 +255,7 @@ authRoutes.post('/auth/register/finish', async (c) => {
     .bind(pending.staffId, invite.business_id, pending.name, invite.role, now)
     .run();
 
-  await insertPasskey(c.env.DB, {
-    businessId: invite.business_id,
-    staffId: pending.staffId,
-    credentialId: info.credential.id,
-    publicKey: base64url(info.credential.publicKey),
-    counter: info.credential.counter,
-    transports: info.credential.transports ? JSON.stringify(info.credential.transports) : null,
-    backedUp: info.credentialBackedUp,
-  });
+  await insertPasskey(c.env.DB, passkeyFromRegistration(invite.business_id, pending.staffId, info));
 
   for (const serviceId of readStringArray(invite.services)) {
     await c.env.DB.prepare(
@@ -549,15 +542,10 @@ authRoutes.post('/auth/passkey/finish', async (c) => {
 
   const info = verification.registrationInfo;
 
-  await insertPasskey(c.env.DB, {
-    businessId: principal.businessId,
-    staffId: principal.staffId,
-    credentialId: info.credential.id,
-    publicKey: base64url(info.credential.publicKey),
-    counter: info.credential.counter,
-    transports: info.credential.transports ? JSON.stringify(info.credential.transports) : null,
-    backedUp: info.credentialBackedUp,
-  });
+  await insertPasskey(
+    c.env.DB,
+    passkeyFromRegistration(principal.businessId, principal.staffId, info),
+  );
 
   let maxAge: number | null = null;
   if (principal.restricted) maxAge = await unrestrictSession(c.env.DB, principal.sessionId);

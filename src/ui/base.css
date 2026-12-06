@@ -104,13 +104,22 @@ a {
   gap: var(--space-4);
 }
 
-.band__nav a {
+.band__nav a,
+.band__nav button {
+  font-family: inherit;
   font-size: 0.875rem;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  min-height: 2rem;
   text-decoration: none;
   opacity: 0.84;
+  cursor: pointer;
 }
 
-.band__nav a:hover {
+.band__nav a:hover,
+.band__nav button:hover {
   opacity: 1;
 }
 
