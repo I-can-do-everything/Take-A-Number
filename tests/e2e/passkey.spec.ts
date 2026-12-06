@@ -40,6 +40,7 @@ test('one person can set up the business, sign in, invite someone and recover', 
 
   let recoveryCodes: string[] = [];
   let inviteLink = '';
+  let joinCode = '';
 
   await test.step('the first person sets up the business', async () => {
     await page.goto('/setup');
@@ -55,7 +56,38 @@ test('one person can set up the business, sign in, invite someone and recover', 
     expect(recoveryCodes).toHaveLength(9);
     expect(recoveryCodes[0]).toMatch(/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/);
 
+    joinCode = (await page.locator('.sign-in strong').first().textContent()) ?? '';
+    expect(joinCode).toBe('barrow-street');
     expect(await me(page)).toEqual({ status: 200, role: 'owner', restricted: false });
+  });
+
+  await test.step('a customer takes a number on their phone', async () => {
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const customer = await phone.newPage();
+
+    await customer.goto(`/${joinCode}`);
+    await expect(customer.getByRole('heading', { name: 'Join the line' })).toBeVisible();
+    await expect(customer.getByText('Not enough data yet')).toBeVisible();
+
+    await customer.getByLabel('First name (optional)').fill('Ada');
+    await customer.getByRole('button', { name: 'Join the line' }).click();
+
+    await expect(customer.locator('.ticket-number')).toContainText('A-001');
+    await expect(customer.getByText('You are next')).toBeVisible();
+
+    await customer.getByRole('button', { name: 'Tell the desk I am running late' }).click();
+    await expect(customer.getByText('You told the desk you are running late.')).toBeVisible();
+    await customer.getByRole('button', { name: 'Undo' }).click();
+    await expect(customer.getByText('You told the desk you are running late.')).toBeHidden();
+
+    // A reload reads the ticket back from its HttpOnly cookie.
+    await customer.reload();
+    await expect(customer.locator('.ticket-number')).toContainText('A-001');
+
+    await customer.getByRole('button', { name: 'Leave the line' }).click();
+    await expect(customer.getByText('You left the line.')).toBeVisible();
+
+    await phone.close();
   });
 
   await test.step('the owner opens the console', async () => {

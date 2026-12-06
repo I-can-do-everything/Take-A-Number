@@ -4,6 +4,7 @@ import type { LocationConfig } from './protocol';
 export interface LoadedLocation {
   businessId: string;
   name: string;
+  joinCode: string;
   config: LocationConfig;
 }
 
@@ -18,12 +19,18 @@ export async function loadLocationConfig(
 ): Promise<LoadedLocation | null> {
   const location = await db
     .prepare(
-      `SELECT id, business_id, name, time_zone
+      `SELECT id, business_id, name, time_zone, join_code
          FROM location
         WHERE id = ? AND archived_at IS NULL`,
     )
     .bind(locationId)
-    .first<{ id: string; business_id: string; name: string; time_zone: string }>();
+    .first<{
+      id: string;
+      business_id: string;
+      name: string;
+      time_zone: string;
+      join_code: string;
+    }>();
 
   if (!location) return null;
 
@@ -70,6 +77,7 @@ export async function loadLocationConfig(
   return {
     businessId: location.business_id,
     name: location.name,
+    joinCode: location.join_code,
     config: {
       locationId: location.id,
       timeZone: location.time_zone,

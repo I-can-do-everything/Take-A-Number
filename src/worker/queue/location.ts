@@ -21,7 +21,7 @@ import {
   type SocketScope,
   socketScopeSchema,
 } from './protocol';
-import { staffView } from './view';
+import { type CustomerView, customerView, staffView } from './view';
 
 /**
  * One object per location. It holds the live queue and nothing else: the
@@ -151,6 +151,44 @@ export class LocationQueue implements DurableObject {
         return Response.json(this.success(outcome.ticketId, now));
       }
 
+      case 'ticket': {
+        // A finished ticket has left the live list but not the record, so the
+        // customer still sees how their visit ended.
+        return Response.json({ ok: true, view: this.ticketView(body.ticketId) });
+      }
+
+      case 'customerCommand': {
+        const held = this.state.tickets.find((row) => row.id === body.ticketId);
+        if (!held) {
+          return Response.json({
+            ok: false,
+            reason: 'That ticket has ended.',
+            view: this.ticketView(body.ticketId),
+          });
+        }
+
+        // The ticket id comes from the signed token in the Worker, never from
+        // the command body, so a socket cannot act on someone else's place.
+        const command =
+          body.command.type === 'markLate'
+            ? ({ type: 'markLate', at: now, actor: 'customer', ticketId: held.id } as const)
+            : body.command.type === 'undoLate'
+              ? ({ type: 'undoLate', at: now, actor: 'customer', ticketId: held.id } as const)
+              : ({ type: 'leave', at: now, actor: 'customer', ticketId: held.id } as const);
+
+        const outcome = applyCommand(this.state, command);
+        if (!outcome.ok) {
+          return Response.json({
+            ok: false,
+            reason: outcome.reason,
+            view: this.ticketView(held.id),
+          });
+        }
+
+        await this.commit(outcome.state, now);
+        return Response.json({ ok: true, view: this.ticketView(held.id) });
+      }
+
       case 'command': {
         const ticket = this.state.tickets.find((row) => row.id === body.command.ticketId);
         if (!ticket) {
@@ -202,7 +240,7 @@ export class LocationQueue implements DurableObject {
 
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment(scope);
-    server.send(JSON.stringify({ type: 'state', ...this.viewFor(scope.services) }));
+    server.send(JSON.stringify({ type: 'state', ...this.viewFor(scope) }));
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -313,8 +351,38 @@ export class LocationQueue implements DurableObject {
     };
   }
 
-  private viewFor(services: string[] | null) {
-    return staffView(this.snapshot(Date.now()), services === null ? null : new Set(services));
+  private viewFor(scope: SocketScope) {
+    if (scope.ticket !== undefined) {
+      const view = this.ticketView(scope.ticket);
+      // A ticket the object has never heard of is not shown as a queue: the
+      // client is told the ticket is gone rather than sent a staff view.
+      return view ?? { gone: true, seq: this.seq, now: Date.now() };
+    }
+
+    return staffView(
+      this.snapshot(Date.now()),
+      scope.services === null ? null : new Set(scope.services),
+    );
+  }
+
+  private ticketView(ticketId: string): CustomerView | null {
+    const ticket = this.state.tickets.find((row) => row.id === ticketId) ?? this.archived(ticketId);
+    if (!ticket) return null;
+    return customerView(this.snapshot(Date.now()), ticket);
+  }
+
+  /** The ticket as it ended, read from the row written when it left the line. */
+  private archived(ticketId: string): Ticket | null {
+    const row = this.ctx.storage.sql
+      .exec('SELECT payload FROM finished_ticket WHERE id = ?', ticketId)
+      .toArray()[0];
+    if (typeof row?.payload !== 'string') return null;
+
+    try {
+      return JSON.parse(row.payload) as Ticket;
+    } catch {
+      return null;
+    }
   }
 
   private success(ticketId: string | null, now: number): CommandReply {
@@ -498,11 +566,11 @@ function toEngineCommand(
   }
 }
 
-function readScope(socket: WebSocket): string[] | null {
+function readScope(socket: WebSocket): SocketScope {
   const parsed = socketScopeSchema.safeParse(socket.deserializeAttachment());
   // An attachment that cannot be read means the scope is unknown, and an
   // unknown scope must show nothing rather than everything.
-  return parsed.success ? parsed.data.services : [];
+  return parsed.success ? parsed.data : { services: [] };
 }
 
 function decodeHeader(request: Request, name: string): unknown | null {

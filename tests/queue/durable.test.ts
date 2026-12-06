@@ -46,8 +46,10 @@ describe('joining by code', () => {
     expect(body.position).toBe(1);
     expect(body.waitCopy).toBe('Not enough data yet');
     expect(body.seq).toBeGreaterThan(0);
-    // A signed token is two base64url halves: payload and signature.
-    expect(body.token.split('.')).toHaveLength(2);
+    // The token rides in an HttpOnly cookie: two base64url halves and a dot.
+    const cookie = response.headers.get('set-cookie') ?? '';
+    const token = cookie.split(';')[0]?.split('=')[1] ?? '';
+    expect(token.split('.')).toHaveLength(2);
   });
 
   it('gives a device the same ticket back instead of a second place', async () => {

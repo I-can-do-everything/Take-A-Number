@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { CounterState, FailureCode, ServiceState, Ticket } from '../../core/queue';
+import type { CustomerView } from './view';
 
 /**
  * The Worker is the only thing that holds a stub for the object, and the object
@@ -36,9 +37,14 @@ export const locationConfigSchema = z.object({
 
 export type LocationConfig = z.infer<typeof locationConfigSchema>;
 
-/** Which lines a socket or a command may touch: null means the whole location. */
+/**
+ * Which lines a socket may touch: null means the whole location. A customer
+ * socket names the one ticket it was opened for and never a service, so the
+ * object decides what it sees from the ticket itself.
+ */
 export const socketScopeSchema = z.object({
   services: z.array(idSchema).max(20).nullable(),
+  ticket: idSchema.optional(),
 });
 
 export type SocketScope = z.infer<typeof socketScopeSchema>;
@@ -54,6 +60,15 @@ export const staffCommandSchema = z.discriminatedUnion('type', [
 ]);
 
 export type StaffCommand = z.infer<typeof staffCommandSchema>;
+
+/** The three things a customer may do to their own ticket, and nothing else. */
+export const customerCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('markLate') }),
+  z.object({ type: z.literal('undoLate') }),
+  z.object({ type: z.literal('leave') }),
+]);
+
+export type CustomerCommand = z.infer<typeof customerCommandSchema>;
 
 const staffActorSchema = z.enum(['agent', 'manager', 'owner']);
 
@@ -81,6 +96,13 @@ export const queueRequestSchema = z.discriminatedUnion('type', [
     scope: z.array(idSchema).max(20).nullable(),
     command: staffCommandSchema,
   }),
+  z.object({ type: z.literal('ticket'), config: locationConfigSchema, ticketId: idSchema }),
+  z.object({
+    type: z.literal('customerCommand'),
+    config: locationConfigSchema,
+    ticketId: idSchema,
+    command: customerCommandSchema,
+  }),
 ]);
 
 export type QueueRequest = z.infer<typeof queueRequestSchema>;
@@ -96,6 +118,12 @@ export interface QueueSnapshot {
   tickets: Ticket[];
   durations: number[];
 }
+
+export type TicketReply = {
+  ok: boolean;
+  reason?: string;
+  view: CustomerView | null;
+};
 
 export type CommandReply =
   | { ok: true; seq: number; now: number; ticketId: string | null; view: QueueSnapshot }

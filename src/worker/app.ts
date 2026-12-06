@@ -10,6 +10,7 @@ import { securityHeaders } from './middleware/security';
 import { authRoutes } from './routes/auth';
 import { queueRoutes } from './routes/queue';
 import { setupRoutes } from './routes/setup';
+import { ticketRoutes } from './routes/ticket';
 
 const inviteBody = z.object({
   role: z.enum(['manager', 'agent']),
@@ -29,6 +30,7 @@ export function createApp() {
 
   app.route('/api', authRoutes);
   app.route('/api', queueRoutes);
+  app.route('/api', ticketRoutes);
   app.route('/api', setupRoutes);
 
   app.get('/api/health', (c) => c.json({ ok: true }));

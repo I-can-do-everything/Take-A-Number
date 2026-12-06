@@ -2,8 +2,10 @@ import { createRootRoute, createRoute, createRouter } from '@tanstack/react-rout
 import { Console } from './routes/console';
 import { Home } from './routes/home';
 import { Invite } from './routes/invite';
+import { Join, JoinAtService } from './routes/join';
 import { Setup } from './routes/setup';
 import { SignIn } from './routes/sign-in';
+import { Ticket } from './routes/ticket';
 import { Tokens } from './routes/tokens';
 import { Shell } from './shell';
 
@@ -60,6 +62,25 @@ const setupRoute = createRoute({
   component: Setup,
 });
 
+/** A customer lands on the join code itself, which is what the poster shows. */
+const joinRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/$joinCode',
+  component: Join,
+});
+
+const joinServiceRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/$joinCode/$serviceSlug',
+  component: JoinAtService,
+});
+
+const ticketRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/ticket',
+  component: Ticket,
+});
+
 const routeTree = rootRoute.addChildren([
   homeRoute,
   consoleRoute,
@@ -67,6 +88,9 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   tokensRoute,
   inviteRoute,
+  joinRoute,
+  joinServiceRoute,
+  ticketRoute,
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });

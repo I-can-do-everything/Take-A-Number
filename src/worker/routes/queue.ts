@@ -2,9 +2,10 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { estimateCopy, type Ticket, waitEstimate } from '../../core/queue';
 import type { AppBindings, Env } from '../env';
-import { base64url } from '../lib/crypto';
+import { ticketCookie } from '../lib/ticket-cookie';
 import { signToken } from '../lib/tokens';
 import { requireRole } from '../middleware/auth';
+import { askObject, encodeJson } from '../queue/client';
 import {
   assignedServices,
   type LoadedLocation,
@@ -38,20 +39,12 @@ const joinBody = z.object({
  * The object is reached only through this Worker. The URL is a placeholder the
  * object never reads: the body is the whole request.
  */
-async function ask(
+function ask(
   env: Env,
   locationId: string,
   payload: QueueRequest,
 ): Promise<QueueSnapshot | CommandReply> {
-  const stub = env.LOCATION.get(env.LOCATION.idFromName(locationId));
-  const response = await stub.fetch('https://queue.internal/', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) throw new Error(`queue object answered ${response.status}`);
-  return (await response.json()) as QueueSnapshot | CommandReply;
+  return askObject<QueueSnapshot | CommandReply>(env, locationId, payload);
 }
 
 /** A snapshot carries the live list; a command reply says whether it happened. */
@@ -71,10 +64,6 @@ function refusal(reply: CommandReply, view?: QueueView) {
   const body: { error: string; queue?: QueueView } = { error: reply.reason };
   if (view) body.queue = view;
   return { status: refusalStatus(reply.code), body };
-}
-
-function encodeJson(value: unknown): string {
-  return base64url(new TextEncoder().encode(JSON.stringify(value)));
 }
 
 async function withinWriteLimit(limiter: RateLimit, key: string): Promise<boolean> {
@@ -390,7 +379,10 @@ queueRoutes.post('/join/:joinCode', async (c) => {
     if (reply.code === 'already_in_line' && reply.ticketId) {
       const existing = reply.view.tickets.find((ticket) => ticket.id === reply.ticketId);
       if (existing) {
-        return c.json(await ticketPayload(c.env, location, reply.view, existing, true));
+        const payload = await ticketPayload(c.env, location, reply.view, existing, true);
+        const { token, ...body } = payload;
+        c.header('Set-Cookie', ticketCookie(c.env.APP_ORIGIN, token), { append: true });
+        return c.json(body);
       }
     }
     return c.json({ error: reply.reason }, refusalStatus(reply.code));
@@ -399,5 +391,8 @@ queueRoutes.post('/join/:joinCode', async (c) => {
   const ticket = reply.view.tickets.find((row) => row.id === reply.ticketId);
   if (!ticket) return c.json({ error: 'Something went wrong on our side. Try again.' }, 500);
 
-  return c.json(await ticketPayload(c.env, location, reply.view, ticket, false), 201);
+  const payload = await ticketPayload(c.env, location, reply.view, ticket, false);
+  const { token, ...body } = payload;
+  c.header('Set-Cookie', ticketCookie(c.env.APP_ORIGIN, token), { append: true });
+  return c.json(body, 201);
 });

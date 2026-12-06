@@ -1,4 +1,10 @@
-import { waitEstimate } from '../../core/queue';
+import {
+  estimateCopy,
+  type Ticket,
+  type TicketState,
+  type WaitEstimate,
+  waitEstimate,
+} from '../../core/queue';
 import type { QueueSnapshot } from './protocol';
 
 /**
@@ -120,3 +126,66 @@ export function staffView(snapshot: QueueSnapshot, inScope: Set<string> | null) 
 }
 
 export type QueueView = ReturnType<typeof staffView>;
+
+/**
+ * The customer's shape. It holds their own ticket in full and, about everybody
+ * else, numbers only: no first name, no device, no wait. The view is built from
+ * the ticket the token names, never from an id in a request body.
+ */
+export function customerView(snapshot: QueueSnapshot, ticket: Ticket) {
+  const service = snapshot.services.find((row) => row.id === ticket.serviceId);
+  const counter = snapshot.counters.find((row) => row.id === ticket.counterId);
+  const waiting = ticket.state === 'waiting';
+  const ahead = waiting ? peopleAhead(snapshot, ticket) : null;
+
+  const estimate: WaitEstimate =
+    ahead === null ? { kind: 'unknown' } : estimateFor(snapshot, ticket.serviceId, ahead);
+
+  const nowServing = snapshot.counters.flatMap((row) => {
+    const held = snapshot.tickets.find(
+      (other) =>
+        other.counterId === row.id && (other.state === 'called' || other.state === 'serving'),
+    );
+    return held ? [{ counterName: row.name, number: held.number }] : [];
+  });
+
+  const upNext = snapshot.tickets
+    .filter((other) => other.serviceId === ticket.serviceId && other.state === 'waiting')
+    .sort((a, b) => a.issuedAt - b.issuedAt || a.numberInt - b.numberInt)
+    .slice(0, 3)
+    .map((other) => other.number);
+
+  const state: TicketState = ticket.state;
+
+  return {
+    seq: snapshot.seq,
+    now: snapshot.now,
+    ticket: {
+      id: ticket.id,
+      number: ticket.number,
+      state,
+      firstName: ticket.firstName,
+      serviceId: ticket.serviceId,
+      serviceName: service?.name ?? '',
+      counterName: counter?.name ?? null,
+      issuedAt: ticket.issuedAt,
+      calledAt: ticket.calledAt,
+      servedAt: ticket.servedAt,
+      finishedAt: ticket.finishedAt,
+      noShowSeconds: service?.noShowSeconds ?? 0,
+      late: ticket.late,
+    },
+    position: ahead === null ? null : ahead + 1,
+    ahead,
+    estimate,
+    waitCopy: estimateCopy(estimate),
+    paused: service?.paused ?? false,
+    locationOpen: snapshot.locationOpen,
+    nowServing: nowServing.slice(0, 3),
+    upNext,
+    canLeave: waiting,
+    canMarkLate: waiting && !ticket.late,
+  };
+}
+
+export type CustomerView = ReturnType<typeof customerView>;

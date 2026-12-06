@@ -313,6 +313,183 @@
   margin-bottom: 0;
 }
 
+/* The customer side: one number, one action, readable at arm's length. */
+.join {
+  max-width: 34rem;
+  padding: var(--space-6) 0;
+}
+
+.join__title {
+  font-size: var(--text-title);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: var(--space-2);
+}
+
+.join__lede {
+  color: var(--color-ink-soft);
+  margin-bottom: var(--space-4);
+  max-width: 46ch;
+}
+
+.join__services {
+  border: 0;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.join__services > .label {
+  margin-bottom: var(--space-1);
+}
+
+.join__service {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border: var(--rule-hairline) solid var(--color-rule);
+  padding: var(--space-3);
+  cursor: pointer;
+  min-height: 2.75rem;
+}
+
+.join__choice {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: 1rem;
+}
+
+.join__wait {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+}
+
+.join__single {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-top: var(--rule-hairline) solid var(--color-rule);
+  border-bottom: var(--rule-hairline) solid var(--color-rule);
+  padding: var(--space-3) 0;
+  margin-bottom: var(--space-4);
+}
+
+.ticket {
+  border: var(--rule-hairline) solid var(--color-rule);
+  background: var(--color-panel);
+  padding: var(--space-5);
+  margin: var(--space-5) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.ticket__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  border-bottom: var(--rule-hairline) solid var(--color-rule);
+  padding-bottom: var(--space-2);
+}
+
+.ticket__state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.ticket__line {
+  font-size: var(--text-lede);
+  font-weight: 600;
+}
+
+.ticket__wait {
+  font-family: var(--font-mono);
+  font-size: 1rem;
+  color: var(--color-ink-soft);
+  letter-spacing: 0.02em;
+}
+
+.ticket__note {
+  font-size: 0.9375rem;
+}
+
+.ticket__actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  border-top: var(--rule-hairline) solid var(--color-rule);
+  padding-top: var(--space-3);
+}
+
+.ticket__board {
+  border-top: var(--rule-hairline) solid var(--color-rule);
+  padding-top: var(--space-3);
+}
+
+.ticket__serving {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+
+.ticket__serving li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.ticket__serving .mono {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.ticket__counter {
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+
+/* Green is the one colour that means your turn, so the whole screen takes it. */
+.ticket--called {
+  background: var(--color-signal);
+  border-color: var(--color-signal);
+  color: var(--color-band-ink);
+}
+
+.ticket--called .ticket__head,
+.ticket--called .ticket__actions {
+  border-color: var(--color-band-ink);
+}
+
+.ticket--called .ticket__wait,
+.ticket--called .ticket__counter,
+.ticket--called .label {
+  color: var(--color-band-ink);
+}
+
+:root[data-theme="dark"] .ticket--called {
+  color: var(--color-board);
+}
+
+:root[data-theme="dark"] .ticket--called .ticket__wait,
+:root[data-theme="dark"] .ticket--called .ticket__counter,
+:root[data-theme="dark"] .ticket--called .label {
+  color: var(--color-board);
+}
+
 @media (max-width: 56.25rem) {
   .console__grid {
     grid-template-columns: minmax(0, 1fr);
