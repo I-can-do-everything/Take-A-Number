@@ -30,6 +30,10 @@ export function securityHeaders(): MiddlewareHandler<AppBindings> {
   return async (c, next) => {
     await next();
 
+    // A 101 carries immutable headers: the socket upgrade owns the response and
+    // adding a policy to it would throw away the connection.
+    if (c.res.status === 101) return;
+
     const headers = c.res.headers;
     const origin = c.env.APP_ORIGIN;
 

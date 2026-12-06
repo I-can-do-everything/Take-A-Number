@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { estimateCopy, type Ticket, waitEstimate } from '../../core/queue';
 import type { AppBindings, Env } from '../env';
+import { base64url } from '../lib/crypto';
 import { signToken } from '../lib/tokens';
 import { requireRole } from '../middleware/auth';
 import {
@@ -11,10 +12,20 @@ import {
   locationByJoinCode,
 } from '../queue/config';
 import type { CommandReply, QueueRequest, QueueSnapshot } from '../queue/protocol';
+import { type QueueView, scopeSet, staffView } from '../queue/view';
 
 const idSchema = z.string().min(1).max(64);
 
 const callNextBody = z.object({ counterId: idSchema, serviceId: idSchema });
+
+const commandBody = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('serve'), ticketId: idSchema, counterId: idSchema }),
+  z.object({ type: z.literal('recall'), ticketId: idSchema, counterId: idSchema }),
+  z.object({ type: z.literal('noShow'), ticketId: idSchema }),
+  z.object({ type: z.literal('finish'), ticketId: idSchema }),
+  z.object({ type: z.literal('remove'), ticketId: idSchema }),
+  z.object({ type: z.literal('transfer'), ticketId: idSchema, targetServiceId: idSchema }),
+]);
 
 const joinBody = z.object({
   serviceId: idSchema.optional(),
@@ -54,25 +65,29 @@ function refusalStatus(code: string): 403 | 404 | 409 {
   return 409;
 }
 
+function refusal(reply: CommandReply, view?: QueueView) {
+  if (reply.ok) return null;
+
+  const body: { error: string; queue?: QueueView } = { error: reply.reason };
+  if (view) body.queue = view;
+  return { status: refusalStatus(reply.code), body };
+}
+
+function encodeJson(value: unknown): string {
+  return base64url(new TextEncoder().encode(JSON.stringify(value)));
+}
+
+async function withinWriteLimit(limiter: RateLimit, key: string): Promise<boolean> {
+  const { success } = await limiter.limit({ key });
+  return success;
+}
+
 function estimateFor(snapshot: QueueSnapshot, serviceId: string, waitingBefore: number) {
   const openCounters = snapshot.counters.filter(
     (counter) => counter.open && counter.serviceIds.includes(serviceId),
   ).length;
 
   return waitEstimate({ durations: snapshot.durations, waitingBefore, openCounters });
-}
-
-function peopleAhead(
-  snapshot: QueueSnapshot,
-  ticket: { serviceId: string; issuedAt: number; numberInt: number },
-): number {
-  return snapshot.tickets.filter(
-    (other) =>
-      other.serviceId === ticket.serviceId &&
-      other.state === 'waiting' &&
-      (other.issuedAt < ticket.issuedAt ||
-        (other.issuedAt === ticket.issuedAt && other.numberInt < ticket.numberInt)),
-  ).length;
 }
 
 async function ticketPayload(
@@ -82,7 +97,14 @@ async function ticketPayload(
   ticket: Ticket,
   alreadyInLine: boolean,
 ) {
-  const ahead = peopleAhead(snapshot, ticket);
+  const ahead = snapshot.tickets.filter(
+    (other) =>
+      other.serviceId === ticket.serviceId &&
+      other.state === 'waiting' &&
+      (other.issuedAt < ticket.issuedAt ||
+        (other.issuedAt === ticket.issuedAt && other.numberInt < ticket.numberInt)),
+  ).length;
+
   const estimate = estimateFor(snapshot, ticket.serviceId, ahead);
   const now = Date.now();
 
@@ -112,87 +134,34 @@ async function ticketPayload(
   };
 }
 
-/** What a staff screen sees: names only where a person at the desk needs them. */
-function staffView(snapshot: QueueSnapshot, inScope: Set<string> | null) {
-  const visible = (serviceId: string) => inScope === null || inScope.has(serviceId);
-  const tickets = snapshot.tickets.filter((ticket) => visible(ticket.serviceId));
-
-  const services = snapshot.services
-    .filter((service) => visible(service.id))
-    .map((service) => {
-      const waiting = tickets.filter(
-        (ticket) => ticket.serviceId === service.id && ticket.state === 'waiting',
-      ).length;
-      const openCounters = snapshot.counters.filter(
-        (counter) => counter.open && counter.serviceIds.includes(service.id),
-      ).length;
-
-      return {
-        id: service.id,
-        name: service.name,
-        prefix: service.prefix,
-        active: service.active,
-        paused: service.paused,
-        issuedToday: service.issuedToday,
-        waiting,
-        openCounters,
-        wait: estimateFor(snapshot, service.id, waiting),
-      };
-    });
-
-  const waiting = tickets
-    .filter((ticket) => ticket.state === 'waiting')
-    .sort((a, b) => a.issuedAt - b.issuedAt || a.numberInt - b.numberInt)
-    .map((ticket) => ({
-      id: ticket.id,
-      number: ticket.number,
-      serviceId: ticket.serviceId,
-      firstName: ticket.firstName,
-      issuedAt: ticket.issuedAt,
-      late: ticket.late,
-      position: peopleAhead(snapshot, ticket) + 1,
-    }));
-
-  const counters = snapshot.counters.map((counter) => {
-    const held =
-      tickets.find(
-        (ticket) =>
-          ticket.counterId === counter.id &&
-          (ticket.state === 'called' || ticket.state === 'serving'),
-      ) ?? null;
-
-    return {
-      id: counter.id,
-      name: counter.name,
-      open: counter.open,
-      serviceIds: counter.serviceIds.filter((id) => visible(id)),
-      ticket: held
-        ? {
-            id: held.id,
-            number: held.number,
-            serviceId: held.serviceId,
-            state: held.state,
-            firstName: held.firstName,
-            calledAt: held.calledAt,
-            servedAt: held.servedAt,
-            recalls: held.recalls,
-          }
-        : null,
-    };
-  });
-
-  return {
-    seq: snapshot.seq,
-    now: snapshot.now,
-    day: snapshot.day,
-    locationOpen: snapshot.locationOpen,
-    services,
-    counters,
-    waiting,
-  };
+async function staffScope(
+  db: D1Database,
+  role: 'owner' | 'manager' | 'agent',
+  staffId: string,
+): Promise<string[] | null> {
+  return role === 'agent' ? assignedServices(db, staffId) : null;
 }
 
 export const queueRoutes = new Hono<AppBindings>();
+
+/** The locations this session may work, so the console knows where to point. */
+queueRoutes.get('/locations', requireRole('owner', 'manager', 'agent'), async (c) => {
+  const principal = c.get('principal');
+  if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
+
+  const { results } = await c.env.DB.prepare(
+    `SELECT id, name, join_code
+       FROM location
+      WHERE business_id = ? AND archived_at IS NULL
+      ORDER BY created_at`,
+  )
+    .bind(principal.businessId)
+    .all<{ id: string; name: string; join_code: string }>();
+
+  return c.json({
+    locations: results.map((row) => ({ id: row.id, name: row.name, joinCode: row.join_code })),
+  });
+});
 
 /**
  * The console's read. An agent sees only the lines they are assigned to; a
@@ -209,11 +178,7 @@ queueRoutes.get('/q/:locationId', requireRole('owner', 'manager', 'agent'), asyn
     return c.json({ error: 'No such location.' }, 404);
   }
 
-  let inScope: Set<string> | null = null;
-  if (principal.role === 'agent') {
-    inScope = new Set(await assignedServices(c.env.DB, principal.staffId));
-  }
-
+  const scope = await staffScope(c.env.DB, principal.role, principal.staffId);
   const reply = await ask(c.env, locationId, { type: 'snapshot', config: location.config });
   if (!isSnapshot(reply)) {
     return c.json({ error: 'Something went wrong on our side. Try again.' }, 500);
@@ -225,7 +190,7 @@ queueRoutes.get('/q/:locationId', requireRole('owner', 'manager', 'agent'), asyn
       name: location.name,
       timeZone: location.config.timeZone,
     },
-    ...staffView(reply, inScope),
+    ...staffView(reply, scopeSet(scope)),
   });
 });
 
@@ -237,6 +202,10 @@ queueRoutes.post(
     const principal = c.get('principal');
     if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
 
+    if (!(await withinWriteLimit(c.env.WRITE_LIMIT, principal.staffId))) {
+      return c.json({ error: 'That was a lot of actions. Wait a minute.' }, 429);
+    }
+
     const parsed = callNextBody.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: 'Pick a counter and a line.' }, 400);
 
@@ -246,11 +215,9 @@ queueRoutes.post(
       return c.json({ error: 'No such location.' }, 404);
     }
 
-    if (principal.role === 'agent') {
-      const assigned = await assignedServices(c.env.DB, principal.staffId);
-      if (!assigned.includes(parsed.data.serviceId)) {
-        return c.json({ error: 'Your role cannot work this line.' }, 403);
-      }
+    const scope = await staffScope(c.env.DB, principal.role, principal.staffId);
+    if (scope !== null && !scope.includes(parsed.data.serviceId)) {
+      return c.json({ error: 'Your role cannot work this line.' }, 403);
     }
 
     const reply = await ask(c.env, locationId, {
@@ -264,23 +231,96 @@ queueRoutes.post(
     if (isSnapshot(reply)) {
       return c.json({ error: 'Something went wrong on our side. Try again.' }, 500);
     }
-    if (!reply.ok) return c.json({ error: reply.reason }, refusalStatus(reply.code));
 
-    const inScope =
-      principal.role === 'agent'
-        ? new Set(await assignedServices(c.env.DB, principal.staffId))
-        : null;
+    const view = staffView(reply.view, scopeSet(scope));
+    const rejected = refusal(reply, view);
+    if (rejected) return c.json(rejected.body, rejected.status);
+
     const called = reply.view.tickets.find((ticket) => ticket.id === reply.ticketId) ?? null;
-    const held = called ? { number: called.number, serviceId: called.serviceId } : null;
 
     return c.json({
       ok: true,
-      called: held,
+      called: called ? { id: called.id, number: called.number, serviceId: called.serviceId } : null,
       seq: reply.seq,
-      queue: staffView(reply.view, inScope),
+      queue: view,
     });
   },
 );
+
+/** Every other desk action, one body per command, all guarded by the engine. */
+queueRoutes.post('/q/:locationId/command', requireRole('owner', 'manager', 'agent'), async (c) => {
+  const principal = c.get('principal');
+  if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
+
+  if (!(await withinWriteLimit(c.env.WRITE_LIMIT, principal.staffId))) {
+    return c.json({ error: 'That was a lot of actions. Wait a minute.' }, 429);
+  }
+
+  const parsed = commandBody.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'That action could not be read.' }, 400);
+
+  const locationId = c.req.param('locationId');
+  const location = await loadLocationConfig(c.env.DB, locationId);
+  if (!location || location.businessId !== principal.businessId) {
+    return c.json({ error: 'No such location.' }, 404);
+  }
+
+  const scope = await staffScope(c.env.DB, principal.role, principal.staffId);
+  const reply = await ask(c.env, locationId, {
+    type: 'command',
+    config: location.config,
+    actor: principal.role,
+    scope,
+    command: parsed.data,
+  });
+
+  if (isSnapshot(reply)) {
+    return c.json({ error: 'Something went wrong on our side. Try again.' }, 500);
+  }
+
+  const view = staffView(reply.view, scopeSet(scope));
+  const rejected = refusal(reply, view);
+  if (rejected) return c.json(rejected.body, rejected.status);
+
+  return c.json({ ok: true, seq: reply.seq, queue: view });
+});
+
+/**
+ * The staff socket. The upgrade is checked for its origin as well as its
+ * session, because a WebSocket request carries cookies but is not covered by
+ * SameSite the way a form post is.
+ */
+queueRoutes.get('/q/:locationId/socket', requireRole('owner', 'manager', 'agent'), async (c) => {
+  const principal = c.get('principal');
+  if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
+
+  if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') {
+    return c.json({ error: 'This route needs a websocket.' }, 426);
+  }
+
+  const origin = c.req.header('Origin');
+  const sameAsSelf = origin === new URL(c.req.url).origin;
+  if (!origin || (origin !== c.env.APP_ORIGIN && !sameAsSelf)) {
+    return c.json({ error: 'Request refused: wrong origin.' }, 403);
+  }
+
+  const locationId = c.req.param('locationId');
+  const location = await loadLocationConfig(c.env.DB, locationId);
+  if (!location || location.businessId !== principal.businessId) {
+    return c.json({ error: 'No such location.' }, 404);
+  }
+
+  const scope = await staffScope(c.env.DB, principal.role, principal.staffId);
+  const stub = c.env.LOCATION.get(c.env.LOCATION.idFromName(locationId));
+
+  return stub.fetch('https://queue.internal/socket', {
+    headers: {
+      Upgrade: 'websocket',
+      'X-Queue-Config': encodeJson(location.config),
+      'X-Queue-Scope': encodeJson({ services: scope }),
+    },
+  });
+});
 
 /**
  * The customer path. No session, so it is rate limited by address and by device,

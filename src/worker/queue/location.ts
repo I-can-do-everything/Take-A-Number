@@ -1,5 +1,6 @@
 import {
   applyCommand,
+  type Command,
   dayKey,
   type FailureCode,
   isTerminal,
@@ -10,16 +11,21 @@ import {
   type ServiceState,
   type Ticket,
 } from '../../core/queue';
+import { fromBase64url } from '../lib/crypto';
 import {
   type CommandReply,
   type LocationConfig,
+  locationConfigSchema,
   type QueueSnapshot,
   queueRequestSchema,
+  type SocketScope,
+  socketScopeSchema,
 } from './protocol';
+import { staffView } from './view';
 
 /**
  * One object per location. It holds the live queue and nothing else: the
- * configuration arrives with each command, and finished tickets move out of the
+ * configuration arrives with each request, and finished tickets move out of the
  * snapshot the moment they end, so a day of trade does not make every write
  * heavier than the last.
  */
@@ -27,6 +33,9 @@ export class LocationQueue implements DurableObject {
   private state: QueueState = emptyState();
   private seq = 0;
   private timeZone = 'UTC';
+  private config: LocationConfig | null = null;
+  /** The configuration text already in storage, so a refresh is not a write. */
+  private configStored = '';
 
   constructor(private readonly ctx: DurableObjectState) {
     this.ctx.blockConcurrencyWhile(async () => {
@@ -52,6 +61,14 @@ export class LocationQueue implements DurableObject {
          payload TEXT NOT NULL
        )`,
     );
+    // A socket can wake a sleeping object, and a wake has no request carrying a
+    // configuration, so the last one is kept for the alarm and the socket.
+    this.ctx.storage.sql.exec(
+      `CREATE TABLE IF NOT EXISTS queue_config (
+         id INTEGER PRIMARY KEY CHECK (id = 1),
+         config TEXT NOT NULL
+       )`,
+    );
   }
 
   private load(): void {
@@ -59,14 +76,28 @@ export class LocationQueue implements DurableObject {
       .exec('SELECT seq, time_zone, snapshot FROM queue_state WHERE id = 1')
       .toArray()[0];
 
-    if (!row) return;
+    if (row) {
+      this.seq = Number(row.seq ?? 0);
+      this.timeZone = String(row.time_zone ?? 'UTC');
+      this.state = readState(String(row.snapshot ?? ''));
+    }
 
-    this.seq = Number(row.seq ?? 0);
-    this.timeZone = String(row.time_zone ?? 'UTC');
-    this.state = readState(String(row.snapshot ?? ''));
+    const stored = this.ctx.storage.sql
+      .exec('SELECT config FROM queue_config WHERE id = 1')
+      .toArray()[0];
+
+    if (typeof stored?.config === 'string') {
+      this.configStored = stored.config;
+      this.config = parseConfig(stored.config);
+      if (this.config) this.timeZone = this.config.timeZone;
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
+    if (request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+      return this.upgrade(request);
+    }
+
     const parsed = queueRequestSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return Response.json({ error: 'bad_request' }, { status: 400 });
 
@@ -82,8 +113,10 @@ export class LocationQueue implements DurableObject {
     this.applyConfig(body.config, now);
 
     switch (body.type) {
-      case 'snapshot':
+      case 'snapshot': {
+        this.persistConfig();
         return Response.json(this.snapshot(now));
+      }
 
       case 'join': {
         const outcome = applyCommand(this.state, {
@@ -117,11 +150,104 @@ export class LocationQueue implements DurableObject {
         await this.commit(outcome.state, now);
         return Response.json(this.success(outcome.ticketId, now));
       }
+
+      case 'command': {
+        const ticket = this.state.tickets.find((row) => row.id === body.command.ticketId);
+        if (!ticket) {
+          return Response.json(
+            this.failure({ code: 'not_found', reason: 'That ticket does not exist.' }, now),
+          );
+        }
+
+        // A ticket can be named by an agent who does not work its line, so the
+        // scope is checked here, against the state, not in the Worker.
+        if (
+          body.actor === 'agent' &&
+          body.scope !== null &&
+          !body.scope.includes(ticket.serviceId)
+        ) {
+          return Response.json(
+            this.failure({ code: 'not_allowed', reason: 'Your role cannot work this line.' }, now),
+          );
+        }
+
+        const command = toEngineCommand(body.command, body.actor, now);
+        const outcome = applyCommand(this.state, command);
+
+        if (!outcome.ok) return Response.json(this.failure(outcome, now));
+
+        await this.commit(outcome.state, now);
+        return Response.json(this.success(outcome.ticketId, now));
+      }
+    }
+  }
+
+  /** Opens a hibernating socket for one staff session and its scope. */
+  private upgrade(request: Request): Response {
+    const config = readConfigHeader(request);
+    const scope = readScopeHeader(request);
+    if (!config || !scope) return Response.json({ error: 'bad_upgrade' }, { status: 400 });
+
+    const ownName = this.ctx.id.name;
+    if (ownName !== undefined && ownName !== config.locationId) {
+      return Response.json({ error: 'wrong_location' }, { status: 400 });
+    }
+
+    this.applyConfig(config, Date.now());
+    this.persistConfig();
+
+    const pair = new WebSocketPair();
+    const client = pair[0];
+    const server = pair[1];
+
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment(scope);
+    server.send(JSON.stringify({ type: 'state', ...this.viewFor(scope.services) }));
+
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    // A socket never changes the queue: commands travel over HTTP, where the
+    // session, the origin and the role are already checked. A resync is the one
+    // thing a client may ask for, and it only reads.
+    if (typeof message !== 'string' || message.length > 64) return;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(message);
+    } catch {
+      return;
+    }
+
+    if (typeof parsed !== 'object' || parsed === null) return;
+    if ((parsed as { type?: unknown }).type !== 'resync') return;
+
+    socket.send(JSON.stringify({ type: 'state', ...this.viewFor(readScope(socket)) }));
+  }
+
+  async webSocketClose(socket: WebSocket, code: number): Promise<void> {
+    // 1005 and 1006 are reserved for local reporting and may not be sent, and a
+    // socket that already closed throws on a second close.
+    const safe = code === 1005 || code === 1006 || code < 1000 || code > 4999 ? 1000 : code;
+    try {
+      socket.close(safe, 'Closing');
+    } catch {
+      // Nothing to tidy: the peer is already gone.
+    }
+  }
+
+  async webSocketError(socket: WebSocket): Promise<void> {
+    try {
+      socket.close(1011, 'Closing');
+    } catch {
+      // Nothing to tidy: the peer is already gone.
     }
   }
 
   /** Folds the current configuration into the state without touching numbering. */
   private applyConfig(config: LocationConfig, now: number): void {
+    this.config = config;
     this.timeZone = config.timeZone;
     const day = dayKey(now, config.timeZone);
 
@@ -161,6 +287,19 @@ export class LocationQueue implements DurableObject {
     this.state.day = day;
   }
 
+  private persistConfig(): void {
+    if (!this.config) return;
+    const json = JSON.stringify(this.config);
+    if (json === this.configStored) return;
+
+    this.ctx.storage.sql.exec(
+      `INSERT INTO queue_config (id, config) VALUES (1, ?)
+       ON CONFLICT(id) DO UPDATE SET config = excluded.config`,
+      json,
+    );
+    this.configStored = json;
+  }
+
   private snapshot(now: number): QueueSnapshot {
     return {
       seq: this.seq,
@@ -172,6 +311,10 @@ export class LocationQueue implements DurableObject {
       tickets: this.state.tickets,
       durations: this.state.durations,
     };
+  }
+
+  private viewFor(services: string[] | null) {
+    return staffView(this.snapshot(Date.now()), services === null ? null : new Set(services));
   }
 
   private success(ticketId: string | null, now: number): CommandReply {
@@ -226,9 +369,28 @@ export class LocationQueue implements DurableObject {
       now,
     );
 
+    this.persistConfig();
+
     this.seq += 1;
     this.state = next;
+    this.broadcast();
     await this.scheduleAlarm(now);
+  }
+
+  /** One message per socket, each shaped by the scope that socket was opened with. */
+  private broadcast(): void {
+    const sockets = this.ctx.getWebSockets();
+    if (sockets.length === 0) return;
+
+    for (const socket of sockets) {
+      try {
+        socket.send(JSON.stringify({ type: 'state', ...this.viewFor(readScope(socket)) }));
+      } catch {
+        // A socket that cannot be written to is already gone; the close handler
+        // will tidy it up, and a stale one must not stop the others.
+        socket.close(1011, 'Closing');
+      }
+    }
   }
 
   /**
@@ -291,8 +453,90 @@ export class LocationQueue implements DurableObject {
   }
 }
 
+function toEngineCommand(
+  command: {
+    type: 'serve' | 'recall' | 'noShow' | 'finish' | 'remove' | 'transfer';
+    ticketId: string;
+    counterId?: string;
+    targetServiceId?: string;
+  },
+  actor: 'agent' | 'manager' | 'owner',
+  at: number,
+): Command {
+  switch (command.type) {
+    case 'serve':
+      return {
+        type: 'serve',
+        at,
+        actor,
+        ticketId: command.ticketId,
+        counterId: command.counterId ?? '',
+      };
+    case 'recall':
+      return {
+        type: 'recall',
+        at,
+        actor,
+        ticketId: command.ticketId,
+        counterId: command.counterId ?? '',
+      };
+    case 'noShow':
+      return { type: 'noShow', at, actor, ticketId: command.ticketId };
+    case 'finish':
+      return { type: 'finish', at, actor, ticketId: command.ticketId };
+    case 'remove':
+      return { type: 'remove', at, actor, ticketId: command.ticketId };
+    case 'transfer':
+      return {
+        type: 'transfer',
+        at,
+        actor,
+        ticketId: command.ticketId,
+        targetServiceId: command.targetServiceId ?? '',
+        newTicketId: crypto.randomUUID(),
+      };
+  }
+}
+
+function readScope(socket: WebSocket): string[] | null {
+  const parsed = socketScopeSchema.safeParse(socket.deserializeAttachment());
+  // An attachment that cannot be read means the scope is unknown, and an
+  // unknown scope must show nothing rather than everything.
+  return parsed.success ? parsed.data.services : [];
+}
+
+function decodeHeader(request: Request, name: string): unknown | null {
+  const header = request.headers.get(name);
+  if (!header || header.length > 8_000) return null;
+
+  try {
+    return JSON.parse(new TextDecoder().decode(fromBase64url(header)));
+  } catch {
+    return null;
+  }
+}
+
+function readConfigHeader(request: Request): LocationConfig | null {
+  const parsed = locationConfigSchema.safeParse(decodeHeader(request, 'X-Queue-Config'));
+  return parsed.success ? parsed.data : null;
+}
+
+function readScopeHeader(request: Request): SocketScope | null {
+  const parsed = socketScopeSchema.safeParse(decodeHeader(request, 'X-Queue-Scope'));
+  return parsed.success ? parsed.data : null;
+}
+
 function emptyState(): QueueState {
   return { locationOpen: true, day: '', services: {}, counters: {}, tickets: [], durations: [] };
+}
+
+function parseConfig(raw: string): LocationConfig | null {
+  try {
+    const parsed = locationConfigSchema.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 function readState(raw: string): QueueState {

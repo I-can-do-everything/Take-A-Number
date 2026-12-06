@@ -36,6 +36,27 @@ export const locationConfigSchema = z.object({
 
 export type LocationConfig = z.infer<typeof locationConfigSchema>;
 
+/** Which lines a socket or a command may touch: null means the whole location. */
+export const socketScopeSchema = z.object({
+  services: z.array(idSchema).max(20).nullable(),
+});
+
+export type SocketScope = z.infer<typeof socketScopeSchema>;
+
+/** The commands a person at the desk can send, all of which the engine guards. */
+export const staffCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('serve'), ticketId: idSchema, counterId: idSchema }),
+  z.object({ type: z.literal('recall'), ticketId: idSchema, counterId: idSchema }),
+  z.object({ type: z.literal('noShow'), ticketId: idSchema }),
+  z.object({ type: z.literal('finish'), ticketId: idSchema }),
+  z.object({ type: z.literal('remove'), ticketId: idSchema }),
+  z.object({ type: z.literal('transfer'), ticketId: idSchema, targetServiceId: idSchema }),
+]);
+
+export type StaffCommand = z.infer<typeof staffCommandSchema>;
+
+const staffActorSchema = z.enum(['agent', 'manager', 'owner']);
+
 export const queueRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('snapshot'), config: locationConfigSchema }),
   z.object({
@@ -49,9 +70,16 @@ export const queueRequestSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('callNext'),
     config: locationConfigSchema,
-    actor: z.enum(['agent', 'manager', 'owner']),
+    actor: staffActorSchema,
     counterId: idSchema,
     serviceId: idSchema,
+  }),
+  z.object({
+    type: z.literal('command'),
+    config: locationConfigSchema,
+    actor: staffActorSchema,
+    scope: z.array(idSchema).max(20).nullable(),
+    command: staffCommandSchema,
   }),
 ]);
 

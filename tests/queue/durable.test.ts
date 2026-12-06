@@ -1,13 +1,7 @@
-import { env, runInDurableObject, SELF } from 'cloudflare:test';
+import { runInDurableObject, SELF } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { migrate, ORIGIN, postJson, type Seeded, seedBusiness, wipe } from '../helpers';
-
-interface Fixture extends Seeded {
-  locationId: string;
-  serviceId: string;
-  counterId: string;
-  joinCode: string;
-}
+import { migrate, ORIGIN, postJson, seedBusiness, wipe } from '../helpers';
+import { callNext, consoleView, join, registry, seedLocation } from './queue-fixture';
 
 interface JoinReply {
   ticket: { id: string; number: string; state: string; serviceId: string };
@@ -32,73 +26,6 @@ interface QueueBody {
   }[];
 }
 
-function registry(): DurableObjectNamespace {
-  return (env as unknown as { LOCATION: DurableObjectNamespace }).LOCATION;
-}
-
-async function seedLocation(
-  role: 'owner' | 'manager' | 'agent' = 'agent',
-  options: { open?: boolean; active?: boolean; capacity?: number | null; assign?: boolean } = {},
-): Promise<Fixture> {
-  const seeded = await seedBusiness('Barrow Street', role);
-  const locationId = crypto.randomUUID();
-  const serviceId = crypto.randomUUID();
-  const counterId = crypto.randomUUID();
-  const joinCode = `barrow-${crypto.randomUUID().slice(0, 8)}`;
-  const now = Date.now();
-
-  await env.DB.prepare(
-    `INSERT INTO location (id, business_id, name, time_zone, join_code, public_board, created_at)
-     VALUES (?, ?, 'Barrow Street', 'UTC', ?, 0, ?)`,
-  )
-    .bind(locationId, seeded.businessId, joinCode, now)
-    .run();
-
-  await env.DB.prepare(
-    `INSERT INTO service (id, business_id, location_id, name, slug, prefix, active, capacity_per_day, created_at)
-     VALUES (?, ?, ?, 'Haircut', 'haircut', 'A', ?, ?, ?)`,
-  )
-    .bind(
-      serviceId,
-      seeded.businessId,
-      locationId,
-      options.active === false ? 0 : 1,
-      options.capacity ?? null,
-      now,
-    )
-    .run();
-
-  await env.DB.prepare(
-    `INSERT INTO counter (id, business_id, location_id, name, open, position, created_at)
-     VALUES (?, ?, ?, 'Chair 1', ?, 1, ?)`,
-  )
-    .bind(counterId, seeded.businessId, locationId, options.open === false ? 0 : 1, now)
-    .run();
-
-  await env.DB.prepare('INSERT INTO counter_service (counter_id, service_id) VALUES (?, ?)')
-    .bind(counterId, serviceId)
-    .run();
-
-  if (options.assign !== false) {
-    await env.DB.prepare('INSERT INTO staff_service (staff_id, service_id) VALUES (?, ?)')
-      .bind(seeded.staffId, serviceId)
-      .run();
-  }
-
-  return { ...seeded, locationId, serviceId, counterId, joinCode };
-}
-
-function join(fixture: Fixture, extra: Record<string, unknown> = {}): Promise<Response> {
-  return postJson(`/api/join/${fixture.joinCode}`, {
-    deviceId: `device-${crypto.randomUUID()}`,
-    ...extra,
-  });
-}
-
-function consoleView(fixture: Fixture, cookie = fixture.cookie): Promise<Response> {
-  return SELF.fetch(`${ORIGIN}/api/q/${fixture.locationId}`, { headers: { Cookie: cookie } });
-}
-
 beforeEach(async () => {
   await migrate();
   await wipe();
@@ -117,6 +44,7 @@ describe('joining by code', () => {
     expect(body.ticket.serviceId).toBe(fixture.serviceId);
     expect(body.alreadyInLine).toBe(false);
     expect(body.position).toBe(1);
+    expect(body.waitCopy).toBe('Not enough data yet');
     expect(body.seq).toBeGreaterThan(0);
     // A signed token is two base64url halves: payload and signature.
     expect(body.token.split('.')).toHaveLength(2);
@@ -172,7 +100,7 @@ describe('joining by code', () => {
   });
 });
 
-describe('the console', () => {
+describe('the console read', () => {
   it('needs a session', async () => {
     const fixture = await seedLocation();
     const response = await SELF.fetch(`${ORIGIN}/api/q/${fixture.locationId}`);
@@ -204,40 +132,37 @@ describe('the console', () => {
     const stranger = await seedBusiness('Delta', 'owner');
 
     expect((await consoleView(fixture, stranger.cookie)).status).toBe(404);
-    expect(
-      (
-        await postJson(
-          `/api/q/${fixture.locationId}/call-next`,
-          { counterId: fixture.counterId, serviceId: fixture.serviceId },
-          stranger.cookie,
-        )
-      ).status,
-    ).toBe(404);
+    expect((await callNext(fixture, { cookie: stranger.cookie })).status).toBe(404);
   });
 
+  it('lists only the locations of the session business', async () => {
+    const fixture = await seedLocation('owner');
+    const stranger = await seedBusiness('Delta', 'owner');
+
+    const response = await SELF.fetch(`${ORIGIN}/api/locations`, {
+      headers: { Cookie: stranger.cookie },
+    });
+    const body = (await response.json()) as { locations: { id: string }[] };
+    expect(body.locations.map((row) => row.id)).not.toContain(fixture.locationId);
+  });
+});
+
+describe('calling the next person', () => {
   it('calls the next person at the counter and refuses a second call', async () => {
     const fixture = await seedLocation('agent');
     const joined = (await (await join(fixture)).json()) as JoinReply;
 
-    const first = await postJson(
-      `/api/q/${fixture.locationId}/call-next`,
-      { counterId: fixture.counterId, serviceId: fixture.serviceId },
-      fixture.cookie,
-    );
+    const first = await callNext(fixture);
     expect(first.status).toBe(200);
 
     const body = (await first.json()) as {
-      called: { number: string; serviceId: string } | null;
+      called: { id: string; number: string } | null;
       queue: QueueBody;
     };
     expect(body.called?.number).toBe(joined.ticket.number);
     expect(body.queue.counters[0]?.ticket?.state).toBe('called');
 
-    const second = await postJson(
-      `/api/q/${fixture.locationId}/call-next`,
-      { counterId: fixture.counterId, serviceId: fixture.serviceId },
-      fixture.cookie,
-    );
+    const second = await callNext(fixture);
     expect(second.status).toBe(409);
     expect(((await second.json()) as { error: string }).error).toContain('already called here');
   });
@@ -245,11 +170,7 @@ describe('the console', () => {
   it('refuses to call from a counter that is closed', async () => {
     const fixture = await seedLocation('agent', { open: false });
 
-    const response = await postJson(
-      `/api/q/${fixture.locationId}/call-next`,
-      { counterId: fixture.counterId, serviceId: fixture.serviceId },
-      fixture.cookie,
-    );
+    const response = await callNext(fixture);
     expect(response.status).toBe(409);
     expect(((await response.json()) as { error: string }).error).toBe(
       'Open this counter before calling anyone.',
@@ -259,11 +180,7 @@ describe('the console', () => {
   it('refuses a line an agent is not assigned to', async () => {
     const fixture = await seedLocation('agent', { assign: false });
 
-    const response = await postJson(
-      `/api/q/${fixture.locationId}/call-next`,
-      { counterId: fixture.counterId, serviceId: fixture.serviceId },
-      fixture.cookie,
-    );
+    const response = await callNext(fixture);
     expect(response.status).toBe(403);
   });
 
@@ -271,12 +188,7 @@ describe('the console', () => {
     const fixture = await seedLocation('manager', { assign: false });
     await join(fixture);
 
-    const response = await postJson(
-      `/api/q/${fixture.locationId}/call-next`,
-      { counterId: fixture.counterId, serviceId: fixture.serviceId },
-      fixture.cookie,
-    );
-    expect(response.status).toBe(200);
+    expect((await callNext(fixture)).status).toBe(200);
   });
 });
 
@@ -284,11 +196,7 @@ describe('the alarm', () => {
   it('leaves a called ticket alone while it still has time and wakes again', async () => {
     const fixture = await seedLocation('agent');
     await join(fixture);
-    await postJson(
-      `/api/q/${fixture.locationId}/call-next`,
-      { counterId: fixture.counterId, serviceId: fixture.serviceId },
-      fixture.cookie,
-    );
+    await callNext(fixture);
 
     const stub = registry().get(registry().idFromName(fixture.locationId));
     const next = await runInDurableObject(stub, async (instance, state) => {

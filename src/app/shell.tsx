@@ -75,6 +75,7 @@ export function Shell() {
           <span className="band__name">Take a Number</span>
         </Link>
         <nav className="band__nav" aria-label="Main">
+          <Link to="/console">Console</Link>
           <Link to="/tokens">Design tokens</Link>
           <Account />
           <ThemeSwitch />

@@ -1,4 +1,5 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
+import { Console } from './routes/console';
 import { Home } from './routes/home';
 import { Invite } from './routes/invite';
 import { Setup } from './routes/setup';
@@ -47,6 +48,12 @@ export const inviteRoute = createRoute({
   component: Invite,
 });
 
+const consoleRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/console',
+  component: Console,
+});
+
 const setupRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/setup',
@@ -55,6 +62,7 @@ const setupRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   homeRoute,
+  consoleRoute,
   signInRoute,
   setupRoute,
   tokensRoute,

@@ -58,6 +58,12 @@ test('one person can set up the business, sign in, invite someone and recover', 
     expect(await me(page)).toEqual({ status: 200, role: 'owner', restricted: false });
   });
 
+  await test.step('the owner opens the console', async () => {
+    await page.goto('/console');
+    await expect(page.getByRole('heading', { name: 'Console' })).toBeVisible();
+    await expect(page.getByText('No counter is set up for this location.')).toBeVisible();
+  });
+
   await test.step('a second setup attempt is refused', async () => {
     const response = await page.request.get('/api/setup');
     expect(await response.json()).toEqual({ open: false });
