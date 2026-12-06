@@ -9,6 +9,10 @@ export interface Env {
   SESSION_PEPPER: string;
   TURNSTILE_SITE_KEY: string;
   TURNSTILE_SECRET: string;
+  /** Web Push keys. The public one ships to the browser, the private one never does. */
+  VAPID_PUBLIC_KEY: string;
+  VAPID_PRIVATE_KEY: string;
+  VAPID_SUBJECT: string;
   SIGN_IN_LIMIT: RateLimit;
   INVITE_LIMIT: RateLimit;
   JOIN_LIMIT: RateLimit;

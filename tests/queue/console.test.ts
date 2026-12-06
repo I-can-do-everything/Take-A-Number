@@ -1,6 +1,6 @@
 import { SELF } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { migrate, ORIGIN, postJson, seedBusiness, wipe } from '../helpers';
+import { migrate, ORIGIN, seedBusiness, wipe } from '../helpers';
 import {
   addService,
   callNext,
@@ -340,11 +340,8 @@ describe('the location list', () => {
 describe('the join payload', () => {
   it('keeps the wait copy honest when there is no history', async () => {
     const fixture = await seedLocation();
-    const response = await postJson(`/api/join/${fixture.joinCode}`, {
-      deviceId: `device-${crypto.randomUUID()}`,
-    });
-    const body = (await response.json()) as { waitCopy: string; position: number };
-    expect(body.position).toBe(1);
-    expect(body.waitCopy).toBe('Not enough data yet');
+    const response = await SELF.fetch(`${ORIGIN}/api/join/${fixture.joinCode}`);
+    const body = (await response.json()) as { services: { waitCopy: string }[] };
+    expect(body.services[0]?.waitCopy).toBe('Not enough data yet');
   });
 });

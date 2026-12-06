@@ -32,6 +32,8 @@
     { "name": "WRITE_LIMIT", "namespace_id": "1004", "simple": { "limit": 60, "period": 60 } }
   ],
   "vars": {
-    "APP_ORIGIN": "http://localhost:5173"
+    "APP_ORIGIN": "http://localhost:5173",
+    // Web Push needs a contact for the push service. The key pair is a secret.
+    "VAPID_SUBJECT": "mailto:mrforgetful.04@gmail.com"
   }
 }

@@ -11,7 +11,9 @@ import {
   type ServiceState,
   type Ticket,
 } from '../../core/queue';
+import type { Env } from '../env';
 import { fromBase64url } from '../lib/crypto';
+import { deliver, forgetTicket, subscribersFor } from '../push/send';
 import {
   type CommandReply,
   type LocationConfig,
@@ -37,7 +39,10 @@ export class LocationQueue implements DurableObject {
   /** The configuration text already in storage, so a refresh is not a write. */
   private configStored = '';
 
-  constructor(private readonly ctx: DurableObjectState) {
+  constructor(
+    private readonly ctx: DurableObjectState,
+    private readonly env: Env,
+  ) {
     this.ctx.blockConcurrencyWhile(async () => {
       this.migrate();
       this.load();
@@ -417,6 +422,9 @@ export class LocationQueue implements DurableObject {
           ticket.finishedAt ?? now,
           JSON.stringify(ticket),
         );
+        // A finished ticket must not ring a phone tomorrow from a fork lift
+        // phone retry, so its subscriptions go with it.
+        await forgetTicket(this.env, ticket.id).catch(() => undefined);
       } else {
         live.push(ticket);
       }
@@ -442,7 +450,71 @@ export class LocationQueue implements DurableObject {
     this.seq += 1;
     this.state = next;
     this.broadcast();
+    // A push service is a slow third party, so it never holds up the queue.
+    this.ctx.waitUntil(this.notify());
     await this.scheduleAlarm(now);
+  }
+
+  /** How many people are waiting in front of this ticket, by arrival order. */
+  private aheadOf(ticket: Ticket): number {
+    return this.state.tickets.filter(
+      (other) =>
+        other.serviceId === ticket.serviceId &&
+        other.state === 'waiting' &&
+        (other.issuedAt < ticket.issuedAt ||
+          (other.issuedAt === ticket.issuedAt && other.numberInt < ticket.numberInt)),
+    ).length;
+  }
+
+  /**
+   * Two notices: being called, and being close enough to come back. Each goes
+   * once, which the subscription row records so a later commit does not repeat
+   * it. A ticket with no subscription costs one query for the whole location.
+   */
+  private async notify(): Promise<void> {
+    const locationId = this.config?.locationId;
+    if (locationId === undefined) return;
+
+    const called = this.state.tickets.filter((ticket) => ticket.state === 'called');
+    const near = this.state.tickets.filter(
+      (ticket) => ticket.state === 'waiting' && this.aheadOf(ticket) <= 2,
+    );
+    if (called.length === 0 && near.length === 0) return;
+
+    const subscribers = await subscribersFor(this.env, locationId).catch(() => []);
+    if (subscribers.length === 0) return;
+
+    await Promise.all(
+      called.map((ticket) => {
+        const counter = ticket.counterId ? this.state.counters[ticket.counterId] : undefined;
+        return this.sendTo(subscribers, ticket, {
+          kind: 'called',
+          title: 'It is your turn',
+          body: `Go to ${counter?.name ?? 'the counter'}.`,
+          number: ticket.number,
+        });
+      }),
+    );
+
+    await Promise.all(
+      near.map((ticket) =>
+        this.sendTo(subscribers, ticket, {
+          kind: 'near',
+          title: 'You are nearly up',
+          body: `Your number is ${ticket.number}.`,
+          number: ticket.number,
+        }),
+      ),
+    );
+  }
+
+  private async sendTo(
+    subscribers: Awaited<ReturnType<typeof subscribersFor>>,
+    ticket: Ticket,
+    notice: Parameters<typeof deliver>[2],
+  ): Promise<void> {
+    const held = subscribers.filter((row) => row.ticketId === ticket.id);
+    await Promise.all(held.map((row) => deliver(this.env, row, notice)));
   }
 
   /** One message per socket, each shaped by the scope that socket was opened with. */

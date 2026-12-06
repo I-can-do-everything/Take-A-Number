@@ -1,4 +1,4 @@
-import { Link, Outlet } from '@tanstack/react-router';
+import { Link, Outlet, useRouterState } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { getJson, post } from './api';
 import { readTheme, type Theme, writeTheme } from './router';
@@ -65,6 +65,20 @@ function Account() {
 }
 
 export function Shell() {
+  const kiosk = useRouterState({
+    select: (state) => state.location.pathname.startsWith('/kiosk/'),
+  });
+
+  // A kiosk is a tablet on a wall, not a site someone browses: no navigation
+  // out of the one screen it exists for.
+  if (kiosk) {
+    return (
+      <main id="main">
+        <Outlet />
+      </main>
+    );
+  }
+
   return (
     <>
       <a className="skip-link" href="#main">

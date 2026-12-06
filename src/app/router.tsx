@@ -2,7 +2,7 @@ import { createRootRoute, createRoute, createRouter } from '@tanstack/react-rout
 import { Console } from './routes/console';
 import { Home } from './routes/home';
 import { Invite } from './routes/invite';
-import { Join, JoinAtService } from './routes/join';
+import { Join, JoinAtService, Kiosk } from './routes/join';
 import { Setup } from './routes/setup';
 import { SignIn } from './routes/sign-in';
 import { Ticket } from './routes/ticket';
@@ -75,6 +75,13 @@ const joinServiceRoute = createRoute({
   component: JoinAtService,
 });
 
+/** A tablet in a doorway shows the same screen without the staff header. */
+const kioskRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/kiosk/$joinCode',
+  component: Kiosk,
+});
+
 const ticketRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/ticket',
@@ -90,6 +97,7 @@ const routeTree = rootRoute.addChildren([
   inviteRoute,
   joinRoute,
   joinServiceRoute,
+  kioskRoute,
   ticketRoute,
 ]);
 

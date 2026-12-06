@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 
 /**
@@ -21,6 +22,17 @@ async function withVirtualAuthenticator(page: Page): Promise<void> {
     },
   });
   expect(authenticatorId).toBeTruthy();
+}
+
+/**
+ * Axe reads the colours actually rendered, so the pointer is parked away from
+ * any button and motion is reduced first: a hover caught halfway through a fade
+ * is not a state the page rests in, and testing it would only make this flaky.
+ */
+async function scan(page: Page): Promise<void> {
+  await page.mouse.move(0, 0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 }
 
 async function me(page: Page): Promise<{ status: number; role?: string; restricted?: boolean }> {
@@ -68,12 +80,14 @@ test('one person can set up the business, sign in, invite someone and recover', 
     await customer.goto(`/${joinCode}`);
     await expect(customer.getByRole('heading', { name: 'Join the line' })).toBeVisible();
     await expect(customer.getByText('Not enough data yet')).toBeVisible();
+    await scan(customer);
 
     await customer.getByLabel('First name (optional)').fill('Ada');
     await customer.getByRole('button', { name: 'Join the line' }).click();
 
     await expect(customer.locator('.ticket-number')).toContainText('A-001');
     await expect(customer.getByText('You are next')).toBeVisible();
+    await scan(customer);
 
     await customer.getByRole('button', { name: 'Tell the desk I am running late' }).click();
     await expect(customer.getByText('You told the desk you are running late.')).toBeVisible();
@@ -87,7 +101,34 @@ test('one person can set up the business, sign in, invite someone and recover', 
     await customer.getByRole('button', { name: 'Leave the line' }).click();
     await expect(customer.getByText('You left the line.')).toBeVisible();
 
+    // The pseudo locale is the right-to-left proof: it lengthens every string
+    // and turns the page around, without a translation to check.
+    await customer.goto('/ticket?lang=x-pseudo');
+    await expect.poll(() => customer.evaluate(() => document.documentElement.dir)).toBe('rtl');
+    await scan(customer);
+
     await phone.close();
+  });
+
+  await test.step('a kiosk in the doorway takes a number and keeps nothing', async () => {
+    const tabletContext = await browser.newContext({ viewport: { width: 1024, height: 768 } });
+    const tablet = await tabletContext.newPage();
+
+    await tablet.goto(`/kiosk/${joinCode}`);
+    await expect(tablet.getByRole('heading', { name: 'Take a number' })).toBeVisible();
+    // A kiosk cannot be trusted with a name, and it is not a site to browse.
+    await expect(tablet.getByLabel('First name (optional)')).toHaveCount(0);
+    await expect(tablet.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+
+    await tablet.getByRole('button', { name: 'Take a number' }).click();
+    await expect(tablet.getByText('You are in line. Watch the screen.')).toBeVisible();
+    await expect(tablet.locator('.ticket-number')).toContainText('A-002');
+
+    // A kiosk never holds a ticket, so this tablet cannot show one later.
+    await tablet.goto('/ticket');
+    await expect(tablet.getByRole('heading', { name: 'Join a line first.' })).toBeVisible();
+
+    await tabletContext.close();
   });
 
   await test.step('the owner opens the console', async () => {

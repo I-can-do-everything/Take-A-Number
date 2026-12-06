@@ -4,9 +4,7 @@ import { migrate, ORIGIN, postJson, wipe } from '../helpers';
 import { addService, callNext, command, type Fixture, join, seedLocation } from './queue-fixture';
 
 interface JoinReply {
-  ticket: { id: string; number: string; state: string; firstName: string | null };
-  position: number;
-  ahead?: number;
+  ticket: { id: string; number: string; state: string };
   alreadyInLine: boolean;
 }
 
@@ -17,12 +15,11 @@ interface TicketView {
     id: string;
     number: string;
     state: string;
-    firstName: string | null;
     serviceName: string;
     counterName: string | null;
+    servedAt: number | null;
     late: boolean;
   };
-  position: number | null;
   ahead: number | null;
   waitCopy: string;
   canLeave: boolean;
@@ -129,7 +126,6 @@ describe('joining and reading a ticket', () => {
 
     expect(status).toBe(201);
     expect(body.ticket.number).toBe('A-001');
-    expect(body.position).toBe(1);
     expect(body.alreadyInLine).toBe(false);
     expect(cookie.startsWith('tan_ticket=')).toBe(true);
     expect(cookie).not.toContain('undefined');
@@ -179,10 +175,9 @@ describe('joining and reading a ticket', () => {
     const view = JSON.parse(text) as TicketBody;
 
     expect(view.view.ahead).toBe(1);
-    expect(view.view.position).toBe(2);
-    // Grace sees her own name and never Ada's, on any field of the payload.
-    expect(view.view.ticket.firstName).toBe('Grace');
+    // The customer's own shape names nobody, not even themselves.
     expect(text).not.toContain('Ada');
+    expect(text).not.toContain('Grace');
   });
 
   it('keeps the ticket readable after it was served', async () => {
@@ -198,7 +193,7 @@ describe('joining and reading a ticket', () => {
 
     const view = (await (await readTicket(cookie)).json()) as TicketBody;
     expect(view.view.ticket.state).toBe('served');
-    expect(view.view.position).toBeNull();
+    expect(view.view.ticket.servedAt).not.toBeNull();
     expect(view.view.canLeave).toBe(false);
   });
 });
@@ -276,7 +271,7 @@ describe('the ticket socket', () => {
     const called = await next();
     expect(called.ticket.state).toBe('called');
     expect(called.ticket.counterName).toBe('Chair 1');
-    expect(called.position).toBeNull();
+    expect(called.ahead).toBeNull();
 
     socket.close();
   });
@@ -291,17 +286,11 @@ describe('the ticket socket', () => {
 
     const initial = await next();
     expect(Object.keys(initial.ticket).sort()).toEqual([
-      'calledAt',
       'counterName',
-      'finishedAt',
-      'firstName',
       'id',
-      'issuedAt',
       'late',
-      'noShowSeconds',
       'number',
       'servedAt',
-      'serviceId',
       'serviceName',
       'state',
     ]);
@@ -334,6 +323,26 @@ describe('the ticket socket', () => {
       headers: { Cookie: cookie, Origin: ORIGIN },
     });
     expect(response.status).toBe(426);
+  });
+});
+
+describe('a kiosk in the doorway', () => {
+  it('takes a number without leaving a ticket on the tablet', async () => {
+    const fixture = await seedLocation();
+
+    const response = await join(fixture, { source: 'kiosk', firstName: 'Ada' });
+    expect(response.status).toBe(201);
+    expect(response.headers.get('set-cookie')).toBeNull();
+
+    const body = (await response.json()) as JoinReply;
+    expect(body.ticket.number).toBe('A-001');
+
+    const row = await SELF.fetch(`${ORIGIN}/api/q/${fixture.locationId}`, {
+      headers: { Cookie: fixture.cookie },
+    });
+    const queue = (await row.json()) as { waiting: { firstName: string | null }[] };
+    // A kiosk cannot be trusted with a name.
+    expect(queue.waiting[0]?.firstName).toBeNull();
   });
 });
 

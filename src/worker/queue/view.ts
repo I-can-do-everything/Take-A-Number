@@ -1,10 +1,4 @@
-import {
-  estimateCopy,
-  type Ticket,
-  type TicketState,
-  type WaitEstimate,
-  waitEstimate,
-} from '../../core/queue';
+import { estimateCopy, type Ticket, type WaitEstimate, waitEstimate } from '../../core/queue';
 import type { QueueSnapshot } from './protocol';
 
 /**
@@ -128,9 +122,10 @@ export function staffView(snapshot: QueueSnapshot, inScope: Set<string> | null) 
 export type QueueView = ReturnType<typeof staffView>;
 
 /**
- * The customer's shape. It holds their own ticket in full and, about everybody
- * else, numbers only: no first name, no device, no wait. The view is built from
- * the ticket the token names, never from an id in a request body.
+ * The customer's shape. It holds their own ticket and, about everybody else,
+ * numbers only: no first name, no device, no wait. Only what a screen draws
+ * travels, so a socket message stays small and a leak has nowhere to hide. The
+ * view is built from the ticket the token names, never from a request body.
  */
 export function customerView(snapshot: QueueSnapshot, ticket: Ticket) {
   const service = snapshot.services.find((row) => row.id === ticket.serviceId);
@@ -149,40 +144,22 @@ export function customerView(snapshot: QueueSnapshot, ticket: Ticket) {
     return held ? [{ counterName: row.name, number: held.number }] : [];
   });
 
-  const upNext = snapshot.tickets
-    .filter((other) => other.serviceId === ticket.serviceId && other.state === 'waiting')
-    .sort((a, b) => a.issuedAt - b.issuedAt || a.numberInt - b.numberInt)
-    .slice(0, 3)
-    .map((other) => other.number);
-
-  const state: TicketState = ticket.state;
-
   return {
     seq: snapshot.seq,
     now: snapshot.now,
     ticket: {
       id: ticket.id,
       number: ticket.number,
-      state,
-      firstName: ticket.firstName,
-      serviceId: ticket.serviceId,
+      state: ticket.state,
       serviceName: service?.name ?? '',
       counterName: counter?.name ?? null,
-      issuedAt: ticket.issuedAt,
-      calledAt: ticket.calledAt,
       servedAt: ticket.servedAt,
-      finishedAt: ticket.finishedAt,
-      noShowSeconds: service?.noShowSeconds ?? 0,
       late: ticket.late,
     },
-    position: ahead === null ? null : ahead + 1,
     ahead,
-    estimate,
     waitCopy: estimateCopy(estimate),
     paused: service?.paused ?? false,
-    locationOpen: snapshot.locationOpen,
     nowServing: nowServing.slice(0, 3),
-    upNext,
     canLeave: waiting,
     canMarkLate: waiting && !ticket.late,
   };

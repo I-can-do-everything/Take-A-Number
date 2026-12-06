@@ -1,8 +1,10 @@
 import { type Context, Hono } from 'hono';
+import { z } from 'zod';
 import { estimateCopy, waitEstimate } from '../../core/queue';
 import type { AppBindings, Env } from '../env';
 import { readTicketToken } from '../lib/ticket-cookie';
 import { ticketTokenSchema, verifyToken } from '../lib/tokens';
+import { isSameOrigin } from '../middleware/origin';
 import { askObject, encodeJson } from '../queue/client';
 import { loadLocationConfig, locationByJoinCode } from '../queue/config';
 import type { QueueSnapshot, TicketReply } from '../queue/protocol';
@@ -27,11 +29,19 @@ async function ownerOf(env: Env, request: Request): Promise<Owner | null> {
   return { ticketId: payload.t, locationId: payload.l };
 }
 
-function sameOrigin(request: Request, appOrigin: string): boolean {
-  const origin = request.headers.get('Origin');
-  const sameAsSelf = origin === new URL(request.url).origin;
-  return origin !== null && (origin === appOrigin || sameAsSelf);
-}
+/** A push endpoint is a URL the server will call, so it is held to https. */
+const pushBody = z.object({
+  endpoint: z
+    .string()
+    .max(500)
+    .refine((value) => value.startsWith('https://'), 'An https endpoint is needed.'),
+  keys: z.object({
+    p256dh: z.string().min(20).max(200),
+    auth: z.string().min(8).max(100),
+  }),
+});
+
+const endpointOnly = z.object({ endpoint: z.string().max(500) });
 
 export const ticketRoutes = new Hono<AppBindings>();
 
@@ -143,6 +153,63 @@ ticketRoutes.post('/ticket/late', (c) => change(c, 'markLate'));
 ticketRoutes.post('/ticket/undo-late', (c) => change(c, 'undoLate'));
 ticketRoutes.post('/ticket/leave', (c) => change(c, 'leave'));
 
+/** The key a browser needs before it can subscribe. It is public by definition. */
+ticketRoutes.get('/ticket/push', (c) => c.json({ key: c.env.VAPID_PUBLIC_KEY }));
+
+/**
+ * A subscription is stored against the ticket the cookie names, so a phone can
+ * only arrange notifications for its own place in line.
+ */
+ticketRoutes.post('/ticket/push', async (c) => {
+  const who = await ownerOf(c.env, c.req.raw);
+  if (!who) return c.json({ error: 'Join a line first.' }, 401);
+
+  const parsed = pushBody.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'That phone could not be read.' }, 400);
+
+  const { success } = await c.env.JOIN_LIMIT.limit({ key: `push:${who.ticketId}` });
+  if (!success) return c.json({ error: 'That was a lot of requests. Wait a minute.' }, 429);
+
+  await c.env.DB.prepare(
+    `INSERT INTO push_subscription (id, ticket_id, location_id, endpoint, p256dh, auth, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(endpoint) DO UPDATE SET
+       ticket_id = excluded.ticket_id,
+       location_id = excluded.location_id,
+       p256dh = excluded.p256dh,
+       auth = excluded.auth,
+       near_sent_at = NULL,
+       called_sent_at = NULL,
+       failed_at = NULL`,
+  )
+    .bind(
+      crypto.randomUUID(),
+      who.ticketId,
+      who.locationId,
+      parsed.data.endpoint,
+      parsed.data.keys.p256dh,
+      parsed.data.keys.auth,
+      Date.now(),
+    )
+    .run();
+
+  return c.json({ ok: true }, 201);
+});
+
+ticketRoutes.post('/ticket/push/remove', async (c) => {
+  const who = await ownerOf(c.env, c.req.raw);
+  if (!who) return c.json({ error: 'Join a line first.' }, 401);
+
+  const parsed = endpointOnly.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return c.json({ error: 'That phone could not be read.' }, 400);
+
+  await c.env.DB.prepare('DELETE FROM push_subscription WHERE endpoint = ? AND ticket_id = ?')
+    .bind(parsed.data.endpoint, who.ticketId)
+    .run();
+
+  return c.json({ ok: true });
+});
+
 /**
  * The customer socket. Like the staff one it checks the origin as well as the
  * token, and the object sends this socket its own ticket and never the line.
@@ -155,7 +222,7 @@ ticketRoutes.get('/ticket/socket', async (c) => {
     return c.json({ error: 'This route needs a websocket.' }, 426);
   }
 
-  if (!sameOrigin(c.req.raw, c.env.APP_ORIGIN)) {
+  if (!isSameOrigin(c.req.raw, c.env.APP_ORIGIN)) {
     return c.json({ error: 'Request refused: wrong origin.' }, 403);
   }
 

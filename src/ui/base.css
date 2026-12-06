@@ -37,11 +37,11 @@ a {
 
 .skip-link {
   position: absolute;
-  left: -9999px;
+  inset-inline-start: -9999px;
 }
 
 .skip-link:focus {
-  left: var(--space-3);
+  inset-inline-start: var(--space-3);
   top: var(--space-3);
   z-index: 10;
   background: var(--color-band);
@@ -140,7 +140,7 @@ a {
   content: "";
   position: absolute;
   top: 0.25rem;
-  left: 0;
+  inset-inline-start: 0;
   width: var(--rule-strong);
   height: 7.5rem;
   background: var(--color-rule-strong);
@@ -150,7 +150,7 @@ a {
   content: "";
   position: absolute;
   top: 7.5rem;
-  left: 0;
+  inset-inline-start: 0;
   width: 2.75rem;
   height: var(--rule-strong);
   background: var(--color-rule-strong);
@@ -180,8 +180,8 @@ a {
 }
 
 .hero__aside {
-  border-left: var(--rule-hairline) solid var(--color-rule);
-  padding-left: var(--space-4);
+  border-inline-start: var(--rule-hairline) solid var(--color-rule);
+  padding-inline-start: var(--space-4);
 }
 
 .hero__aside .value {
@@ -250,6 +250,12 @@ a {
 .button--quiet {
   border-color: var(--color-rule);
   color: var(--color-ink-soft);
+}
+
+/* The fill comes from .button:hover; without this the quiet colour would sit
+   on it and the label would disappear under the pointer. */
+.button--quiet:hover:not(:disabled) {
+  color: var(--color-board);
 }
 
 .link-quiet {
@@ -323,18 +329,18 @@ a {
 }
 
 .notice {
-  border-left: var(--rule-strong) solid var(--color-attention);
+  border-inline-start: var(--rule-strong) solid var(--color-attention);
   padding: var(--space-2) var(--space-3);
   background: var(--color-panel);
   font-size: 0.9375rem;
 }
 
 .notice--stop {
-  border-left-color: var(--color-stop);
+  border-inline-start-color: var(--color-stop);
 }
 
 .notice--signal {
-  border-left-color: var(--color-signal);
+  border-inline-start-color: var(--color-signal);
 }
 
 .field {
@@ -384,7 +390,7 @@ a {
 .footer a:link {
   text-decoration: none;
   opacity: 0.82;
-  margin-right: var(--space-3);
+  margin-inline-end: var(--space-3);
   font-size: 0.875rem;
 }
 
@@ -432,7 +438,6 @@ a {
 
   .band,
   .shell {
-    padding-left: var(--space-3);
-    padding-right: var(--space-3);
+    padding-inline: var(--space-3);
   }
 }

@@ -1,10 +1,11 @@
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
-import { estimateCopy, type Ticket, waitEstimate } from '../../core/queue';
+import type { Ticket } from '../../core/queue';
 import type { AppBindings, Env } from '../env';
 import { ticketCookie } from '../lib/ticket-cookie';
 import { signToken } from '../lib/tokens';
 import { requireRole } from '../middleware/auth';
+import { isSameOrigin } from '../middleware/origin';
 import { askObject, encodeJson } from '../queue/client';
 import {
   assignedServices,
@@ -71,33 +72,33 @@ async function withinWriteLimit(limiter: RateLimit, key: string): Promise<boolea
   return success;
 }
 
-function estimateFor(snapshot: QueueSnapshot, serviceId: string, waitingBefore: number) {
-  const openCounters = snapshot.counters.filter(
-    (counter) => counter.open && counter.serviceIds.includes(serviceId),
-  ).length;
-
-  return waitEstimate({ durations: snapshot.durations, waitingBefore, openCounters });
+function ticketReply(ticket: Ticket, alreadyInLine: boolean) {
+  return {
+    ticket: {
+      id: ticket.id,
+      number: ticket.number,
+      serviceId: ticket.serviceId,
+      state: ticket.state,
+    },
+    alreadyInLine,
+  };
 }
 
-async function ticketPayload(
-  env: Env,
+/**
+ * The token is the only thing that proves this device holds this ticket, so it
+ * is set here and never returned in the body where a script could read it. A
+ * kiosk is shared, so it gets no token at all.
+ */
+async function setTicketCookie(
+  c: Context<AppBindings>,
   location: LoadedLocation,
-  snapshot: QueueSnapshot,
   ticket: Ticket,
-  alreadyInLine: boolean,
-) {
-  const ahead = snapshot.tickets.filter(
-    (other) =>
-      other.serviceId === ticket.serviceId &&
-      other.state === 'waiting' &&
-      (other.issuedAt < ticket.issuedAt ||
-        (other.issuedAt === ticket.issuedAt && other.numberInt < ticket.numberInt)),
-  ).length;
+  kiosk: boolean,
+): Promise<void> {
+  if (kiosk) return;
 
-  const estimate = estimateFor(snapshot, ticket.serviceId, ahead);
   const now = Date.now();
-
-  const token = await signToken(env.TICKET_KEY, {
+  const token = await signToken(c.env.TICKET_KEY, {
     t: ticket.id,
     l: location.config.locationId,
     s: ticket.serviceId,
@@ -106,21 +107,7 @@ async function ticketPayload(
     exp: now + 12 * 3_600_000,
   });
 
-  return {
-    ticket: {
-      id: ticket.id,
-      number: ticket.number,
-      serviceId: ticket.serviceId,
-      state: ticket.state,
-      firstName: ticket.firstName,
-    },
-    position: ahead + 1,
-    estimate,
-    waitCopy: estimateCopy(estimate),
-    seq: snapshot.seq,
-    token,
-    alreadyInLine,
-  };
+  c.header('Set-Cookie', ticketCookie(c.env.APP_ORIGIN, token), { append: true });
 }
 
 async function staffScope(
@@ -287,9 +274,7 @@ queueRoutes.get('/q/:locationId/socket', requireRole('owner', 'manager', 'agent'
     return c.json({ error: 'This route needs a websocket.' }, 426);
   }
 
-  const origin = c.req.header('Origin');
-  const sameAsSelf = origin === new URL(c.req.url).origin;
-  if (!origin || (origin !== c.env.APP_ORIGIN && !sameAsSelf)) {
+  if (!isSameOrigin(c.req.raw, c.env.APP_ORIGIN)) {
     return c.json({ error: 'Request refused: wrong origin.' }, 403);
   }
 
@@ -379,10 +364,8 @@ queueRoutes.post('/join/:joinCode', async (c) => {
     if (reply.code === 'already_in_line' && reply.ticketId) {
       const existing = reply.view.tickets.find((ticket) => ticket.id === reply.ticketId);
       if (existing) {
-        const payload = await ticketPayload(c.env, location, reply.view, existing, true);
-        const { token, ...body } = payload;
-        c.header('Set-Cookie', ticketCookie(c.env.APP_ORIGIN, token), { append: true });
-        return c.json(body);
+        await setTicketCookie(c, location, existing, parsed.data.source === 'kiosk');
+        return c.json(ticketReply(existing, true));
       }
     }
     return c.json({ error: reply.reason }, refusalStatus(reply.code));
@@ -391,8 +374,6 @@ queueRoutes.post('/join/:joinCode', async (c) => {
   const ticket = reply.view.tickets.find((row) => row.id === reply.ticketId);
   if (!ticket) return c.json({ error: 'Something went wrong on our side. Try again.' }, 500);
 
-  const payload = await ticketPayload(c.env, location, reply.view, ticket, false);
-  const { token, ...body } = payload;
-  c.header('Set-Cookie', ticketCookie(c.env.APP_ORIGIN, token), { append: true });
-  return c.json(body, 201);
+  await setTicketCookie(c, location, ticket, parsed.data.source === 'kiosk');
+  return c.json(ticketReply(ticket, false), 201);
 });

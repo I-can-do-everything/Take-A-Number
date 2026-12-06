@@ -16,6 +16,10 @@ export default defineConfig({
           SESSION_PEPPER: 'test-session-pepper-not-a-real-secret',
           TURNSTILE_SITE_KEY: '1x00000000000000000000AA',
           TURNSTILE_SECRET: '1x00000000000000000000AA',
+          // Test values only: the delivery checks build their own real pair.
+          VAPID_PUBLIC_KEY: 'test-vapid-public-key',
+          VAPID_PRIVATE_KEY: '',
+          VAPID_SUBJECT: 'mailto:test@example.com',
         },
         d1Databases: ['DB'],
       },

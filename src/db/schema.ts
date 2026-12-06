@@ -376,14 +376,18 @@ export const pushSubscription = sqliteTable(
   {
     id: id(),
     ticketId: text('ticket_id').notNull(),
+    locationId: text('location_id').notNull(),
     endpoint: text('endpoint').notNull(),
     p256dh: text('p256dh').notNull(),
     auth: text('auth').notNull(),
     createdAt: createdAt(),
+    nearSentAt: integer('near_sent_at'),
+    calledSentAt: integer('called_sent_at'),
     failedAt: integer('failed_at'),
   },
   (table) => [
     uniqueIndex('push_endpoint').on(table.endpoint),
     index('push_ticket').on(table.ticketId),
+    index('push_location').on(table.locationId),
   ],
 );

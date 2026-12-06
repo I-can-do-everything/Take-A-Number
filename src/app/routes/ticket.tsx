@@ -1,7 +1,9 @@
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { t } from '../../i18n';
 import type { CustomerView } from '../../worker/queue/view';
 import { ApiError, getJson, post } from '../api';
+import { enableNotifications, type NotifyState, notifyState } from '../push';
 
 interface TicketBody {
   view: CustomerView;
@@ -10,18 +12,16 @@ interface TicketBody {
 
 function since(ms: number): string {
   const total = Math.max(0, Math.round(ms / 1000));
-  if (total < 60) return `${total} ${total === 1 ? 'second' : 'seconds'}`;
+  if (total < 60) {
+    return t(total === 1 ? 'time.second' : 'time.seconds', { count: total });
+  }
   const minutes = Math.floor(total / 60);
-  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  return t(minutes === 1 ? 'time.minute' : 'time.minutes', { count: minutes });
 }
 
 function clock(at: number | null): string {
   if (at === null) return '';
-  try {
-    return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(at);
-  } catch {
-    return '';
-  }
+  return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(at);
 }
 
 /**
@@ -52,6 +52,23 @@ function chime(): void {
   }
 }
 
+function Ended({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="ticket__state">
+      <p className="ticket__line">{title}</p>
+      {children}
+    </div>
+  );
+}
+
+function JoinAgain({ joinCode }: { joinCode: string }) {
+  return (
+    <Link to="/$joinCode" params={{ joinCode }} className="button">
+      {t('ticket.joinAgain')}
+    </Link>
+  );
+}
+
 /**
  * The ticket is server-authoritative like the console: the socket sends the
  * whole ticket, including how the visit ended, so a reload lands in the same
@@ -67,11 +84,16 @@ export function Ticket() {
   const [receivedAt, setReceivedAt] = useState(() => Date.now());
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
+  const [notify, setNotify] = useState<NotifyState>('unknown');
   const previous = useRef<string | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 10_000);
     return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    void notifyState().then(setNotify);
   }, []);
 
   useEffect(() => {
@@ -90,7 +112,7 @@ export function Ticket() {
       .catch((error: unknown) => {
         if (closed) return;
         if (error instanceof ApiError && error.status === 410) setEnded(true);
-        else setFailure(error instanceof ApiError ? error.message : 'That did not work.');
+        else setFailure(error instanceof ApiError ? error.message : t('ticket.loadFailed'));
       });
 
     const connect = () => {
@@ -164,9 +186,17 @@ export function Ticket() {
         setReceivedAt(Date.now());
       }
     } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : 'That did not work. Try again.');
+      setFailure(error instanceof ApiError ? error.message : t('ticket.loadFailed'));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function askForNotifications(): Promise<void> {
+    try {
+      setNotify(await enableNotifications());
+    } catch {
+      setNotify('unavailable');
     }
   }
 
@@ -174,16 +204,16 @@ export function Ticket() {
     return (
       <div className="shell">
         <section className="join">
-          <p className="label">Ticket</p>
-          <h1 className="join__title">This ticket has ended</h1>
-          <p className="join__lede">The number is no longer in the line.</p>
+          <p className="label">{t('ticket.eyebrow')}</p>
+          <h1 className="join__title">{t('ticket.endedTitle')}</h1>
+          <p className="join__lede">{t('ticket.endedLede')}</p>
           {place ? (
             <Link
               to="/$joinCode"
               params={{ joinCode: place.joinCode }}
               className="button button--primary"
             >
-              Join again
+              {t('ticket.joinAgain')}
             </Link>
           ) : null}
         </section>
@@ -195,12 +225,12 @@ export function Ticket() {
     return (
       <div className="shell">
         <section className="join">
-          <p className="label">Ticket</p>
-          <h1 className="join__title">{failure ?? 'Loading your ticket'}</h1>
+          <p className="label">{t('ticket.eyebrow')}</p>
+          <h1 className="join__title">{failure ?? t('ticket.loading')}</h1>
           {failure ? (
             <p className="join__lede">
               <Link to="/" className="link-quiet">
-                Back to the start
+                {t('join.back')}
               </Link>
             </p>
           ) : null}
@@ -210,6 +240,7 @@ export function Ticket() {
   }
 
   const ticket = view.ticket;
+  const counter = ticket.counterName ?? t('ticket.theCounter');
   const offline = !connected && now - receivedAt > 3_000;
 
   return (
@@ -220,19 +251,19 @@ export function Ticket() {
           <p className="label">{place?.name ?? ''}</p>
         </div>
 
-        <p className="ticket-number">
-          <span className="visually-hidden">Your number is </span>
+        <h1 className="ticket-number" dir="ltr">
+          <span className="visually-hidden">{t('ticket.spoken')}</span>
           {ticket.number}
-        </p>
+        </h1>
 
         {ticket.state === 'waiting' ? (
           <div className="ticket__state">
             <p className="ticket__line" aria-live="polite">
               {view.ahead === null
-                ? 'In line'
+                ? t('ticket.inLine')
                 : view.ahead === 0
-                  ? 'You are next'
-                  : `${view.ahead} ahead of you`}
+                  ? t('ticket.next')
+                  : t('ticket.ahead', { count: view.ahead })}
             </p>
             <p className="ticket__wait">{view.waitCopy}</p>
           </div>
@@ -240,60 +271,52 @@ export function Ticket() {
 
         {ticket.state === 'called' ? (
           <div className="ticket__state" role="alert">
-            <p className="ticket__line">It is your turn</p>
-            <p className="ticket__wait">Go to {ticket.counterName ?? 'the counter'}.</p>
+            <p className="ticket__line">{t('ticket.turn')}</p>
+            <p className="ticket__wait">{t('ticket.goTo', { counter })}</p>
           </div>
         ) : null}
 
         {ticket.state === 'serving' ? (
           <div className="ticket__state">
             <p className="ticket__line" aria-live="polite">
-              You are being served at {ticket.counterName ?? 'the counter'}.
+              {t('ticket.serving', { counter })}
             </p>
           </div>
         ) : null}
 
         {ticket.state === 'served' ? (
-          <div className="ticket__state">
-            <p className="ticket__line">Done. Thank you.</p>
-            <p className="ticket__wait">Served at {clock(ticket.finishedAt ?? ticket.servedAt)}</p>
-          </div>
+          <Ended title={t('ticket.done')}>
+            <p className="ticket__wait">{t('ticket.servedAt', { time: clock(ticket.servedAt) })}</p>
+          </Ended>
         ) : null}
 
         {ticket.state === 'no_show' ? (
-          <div className="ticket__state">
-            <p className="ticket__line">You missed your turn.</p>
-            <Link to="/$joinCode" params={{ joinCode: place?.joinCode ?? '' }} className="button">
-              Join again
-            </Link>
-          </div>
+          <Ended title={t('ticket.missed')}>
+            <JoinAgain joinCode={place?.joinCode ?? ''} />
+          </Ended>
         ) : null}
 
         {ticket.state === 'left' ? (
-          <div className="ticket__state">
-            <p className="ticket__line">You left the line.</p>
-            <Link to="/$joinCode" params={{ joinCode: place?.joinCode ?? '' }} className="button">
-              Join again
-            </Link>
-          </div>
+          <Ended title={t('ticket.left')}>
+            <JoinAgain joinCode={place?.joinCode ?? ''} />
+          </Ended>
         ) : null}
 
         {ticket.state === 'transferred' ? (
-          <div className="ticket__state">
-            <p className="ticket__line">You have been moved to another line.</p>
-            <p className="ticket__wait">Ask the desk for your new number.</p>
-          </div>
+          <Ended title={t('ticket.transferred')}>
+            <p className="ticket__wait">{t('ticket.askDesk')}</p>
+          </Ended>
         ) : null}
 
         {ticket.late && ticket.state === 'waiting' ? (
-          <p className="notice ticket__note">You told the desk you are running late.</p>
+          <p className="notice ticket__note">{t('ticket.late')}</p>
         ) : null}
 
-        {view.paused ? <p className="notice ticket__note">This line is paused.</p> : null}
+        {view.paused ? <p className="notice ticket__note">{t('ticket.paused')}</p> : null}
 
         {offline ? (
           <p className="notice ticket__note" role="status">
-            Last updated {since(now - receivedAt)} ago. Reconnecting.
+            {t('ticket.offline', { ago: since(now - receivedAt) })}
           </p>
         ) : null}
 
@@ -304,6 +327,24 @@ export function Ticket() {
         ) : null}
 
         <div className="ticket__actions">
+          {ticket.state === 'waiting' ? (
+            notify === 'on' ? (
+              <p className="ticket__note">{t('ticket.notifyOn')}</p>
+            ) : notify === 'blocked' ? (
+              <p className="ticket__note">{t('ticket.notifyBlocked')}</p>
+            ) : notify === 'unavailable' ? (
+              <p className="ticket__note">{t('ticket.notifyFailed')}</p>
+            ) : (
+              <button
+                type="button"
+                className="button button--quiet"
+                onClick={() => void askForNotifications()}
+              >
+                {t('ticket.notify')}
+              </button>
+            )
+          ) : null}
+
           {ticket.state === 'waiting' && view.canMarkLate ? (
             <button
               type="button"
@@ -311,7 +352,7 @@ export function Ticket() {
               onClick={() => void act('/api/ticket/late')}
               disabled={busy}
             >
-              Tell the desk I am running late
+              {t('ticket.runningLate')}
             </button>
           ) : null}
 
@@ -322,7 +363,7 @@ export function Ticket() {
               onClick={() => void act('/api/ticket/undo-late')}
               disabled={busy}
             >
-              Undo
+              {t('ticket.undo')}
             </button>
           ) : null}
 
@@ -333,18 +374,20 @@ export function Ticket() {
               onClick={() => void act('/api/ticket/leave')}
               disabled={busy}
             >
-              Leave the line
+              {t('ticket.leave')}
             </button>
           ) : null}
         </div>
 
         {view.nowServing.length > 0 ? (
           <div className="ticket__board">
-            <p className="label">Now serving</p>
+            <p className="label">{t('ticket.nowServing')}</p>
             <ul className="ticket__serving">
               {view.nowServing.map((row) => (
                 <li key={`${row.counterName}-${row.number}`}>
-                  <span className="mono">{row.number}</span>
+                  <span className="mono" dir="ltr">
+                    {row.number}
+                  </span>
                   <span className="ticket__counter">{row.counterName}</span>
                 </li>
               ))}

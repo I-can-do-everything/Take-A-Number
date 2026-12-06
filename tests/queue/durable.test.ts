@@ -5,10 +5,6 @@ import { callNext, consoleView, join, registry, seedLocation } from './queue-fix
 
 interface JoinReply {
   ticket: { id: string; number: string; state: string; serviceId: string };
-  position: number;
-  waitCopy: string;
-  seq: number;
-  token: string;
   alreadyInLine: boolean;
 }
 
@@ -43,9 +39,6 @@ describe('joining by code', () => {
     expect(body.ticket.state).toBe('waiting');
     expect(body.ticket.serviceId).toBe(fixture.serviceId);
     expect(body.alreadyInLine).toBe(false);
-    expect(body.position).toBe(1);
-    expect(body.waitCopy).toBe('Not enough data yet');
-    expect(body.seq).toBeGreaterThan(0);
     // The token rides in an HttpOnly cookie: two base64url halves and a dot.
     const cookie = response.headers.get('set-cookie') ?? '';
     const token = cookie.split(';')[0]?.split('=')[1] ?? '';
