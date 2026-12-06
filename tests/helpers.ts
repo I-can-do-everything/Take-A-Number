@@ -31,6 +31,8 @@ export async function wipe(): Promise<void> {
     'invite',
     'staff_service',
     'staff',
+    'counter_service',
+    'counter',
     'location',
     'service',
     'business',

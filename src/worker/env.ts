@@ -13,6 +13,8 @@ export interface Env {
   INVITE_LIMIT: RateLimit;
   JOIN_LIMIT: RateLimit;
   WRITE_LIMIT: RateLimit;
+  /** One object per location: the live queue and its sequence number. */
+  LOCATION: DurableObjectNamespace;
 }
 
 export type Role = 'owner' | 'manager' | 'agent';

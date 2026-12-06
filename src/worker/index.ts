@@ -1,4 +1,7 @@
 import { createApp } from './app';
+
+export { LocationQueue } from './queue/location';
+
 import type { Env } from './env';
 
 const app = createApp();

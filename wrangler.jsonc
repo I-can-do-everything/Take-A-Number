@@ -11,6 +11,12 @@
     // before the Worker ever sees the request.
     "run_worker_first": ["/api/*"]
   },
+  // One object per location, addressed by location id. The tag is permanent:
+  // adding a class later needs a new tag, not an edit to this one.
+  "durable_objects": {
+    "bindings": [{ "name": "LOCATION", "class_name": "LocationQueue" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LocationQueue"] }],
   "d1_databases": [
     {
       "binding": "DB",
