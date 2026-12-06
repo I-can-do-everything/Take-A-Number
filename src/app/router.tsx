@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { Home } from './routes/home';
 import { Invite } from './routes/invite';
+import { Setup } from './routes/setup';
 import { SignIn } from './routes/sign-in';
 import { Tokens } from './routes/tokens';
 import { Shell } from './shell';
@@ -46,7 +47,19 @@ export const inviteRoute = createRoute({
   component: Invite,
 });
 
-const routeTree = rootRoute.addChildren([homeRoute, signInRoute, tokensRoute, inviteRoute]);
+const setupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/setup',
+  component: Setup,
+});
+
+const routeTree = rootRoute.addChildren([
+  homeRoute,
+  signInRoute,
+  setupRoute,
+  tokensRoute,
+  inviteRoute,
+]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });
 

@@ -14,13 +14,23 @@ import { signToken, verifyToken } from './tokens';
  */
 const TTL_MS = 5 * 60_000;
 
+/** What setup would create, carried unsigned until the passkey is verified. */
+export const draftSchema = z.object({
+  businessName: z.string().min(1).max(80),
+  timeZone: z.string().min(1).max(60),
+  locationName: z.string().min(1).max(80),
+  serviceName: z.string().min(1).max(80),
+  prefix: z.string().length(1),
+});
+
 const challengeSchema = z.object({
   challenge: z.string().min(1).max(256),
-  purpose: z.enum(['register', 'sign-in', 'add']),
+  purpose: z.enum(['register', 'sign-in', 'add', 'setup']),
   exp: z.number().int(),
   inviteId: z.string().max(64).optional(),
   staffId: z.string().max(64).optional(),
   name: z.string().min(1).max(80).optional(),
+  draft: draftSchema.optional(),
 });
 
 export type Challenge = z.infer<typeof challengeSchema>;

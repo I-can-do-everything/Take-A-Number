@@ -8,6 +8,7 @@ import { attachPrincipal, requireRole } from './middleware/auth';
 import { requireSameOrigin } from './middleware/origin';
 import { securityHeaders } from './middleware/security';
 import { authRoutes } from './routes/auth';
+import { setupRoutes } from './routes/setup';
 
 const inviteBody = z.object({
   role: z.enum(['manager', 'agent']),
@@ -26,6 +27,7 @@ export function createApp() {
   app.use('/api/*', attachPrincipal());
 
   app.route('/api', authRoutes);
+  app.route('/api', setupRoutes);
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 

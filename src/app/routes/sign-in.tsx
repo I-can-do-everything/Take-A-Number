@@ -18,6 +18,7 @@ interface Options {
  */
 export function SignIn() {
   const [state, setState] = useState<State>({ kind: 'idle' });
+  const [setupOpen, setSetupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [code, setCode] = useState('');
   const [recovering, setRecovering] = useState(false);
@@ -30,6 +31,13 @@ export function SignIn() {
         if (live && me.restricted === true) setState({ kind: 'needs-passkey' });
       })
       .catch(() => undefined);
+
+    getJson<{ open: boolean }>('/api/setup')
+      .then((status) => {
+        if (live && status.open) setSetupOpen(true);
+      })
+      .catch(() => undefined);
+
     return () => {
       live = false;
     };
@@ -173,6 +181,12 @@ export function SignIn() {
         <p style={{ marginTop: 'var(--space-4)' }}>
           Lost the passkey? A recovery code signs you in once and asks you to register a new one.
         </p>
+
+        {setupOpen ? (
+          <p className="hint">
+            No business here yet? <a href="/setup">Set up this business</a>
+          </p>
+        ) : null}
       </section>
     </div>
   );

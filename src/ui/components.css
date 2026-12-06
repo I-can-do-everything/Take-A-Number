@@ -24,6 +24,16 @@
   color: var(--color-band);
 }
 
+.steps {
+  border: 0;
+  margin: 0 0 var(--space-5);
+  padding: 0;
+}
+
+.steps > .label {
+  margin-bottom: var(--space-2);
+}
+
 .codes {
   list-style: none;
   margin: 0 0 var(--space-4);

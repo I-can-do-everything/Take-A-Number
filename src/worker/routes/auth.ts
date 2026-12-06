@@ -20,7 +20,13 @@ import {
   signChallenge,
 } from '../lib/challenge';
 import { base64url, sha256Hex } from '../lib/crypto';
-import { findPasskey, insertPasskey, listPasskeys, toWebAuthnCredential } from '../lib/passkeys';
+import {
+  findPasskey,
+  insertPasskey,
+  listPasskeys,
+  toWebAuthnCredential,
+  webAuthnContext,
+} from '../lib/passkeys';
 import {
   createSession,
   RECOVERY_SESSION_MINUTES,
@@ -41,11 +47,6 @@ interface InviteRow {
   token_hash: string;
   expires_at: number;
   accepted_at: number | null;
-}
-
-function relyingParty(origin: string): { rpID: string; rpOrigin: string } {
-  const url = new URL(origin);
-  return { rpID: url.hostname, rpOrigin: url.origin };
 }
 
 function clientKey(header: string | undefined): string {
@@ -166,7 +167,7 @@ authRoutes.post('/auth/register/begin', async (c) => {
   }
 
   const staffId = crypto.randomUUID();
-  const { rpID } = relyingParty(c.env.APP_ORIGIN);
+  const { rpID } = webAuthnContext(c.env.APP_ORIGIN, c.req.url);
 
   const options = await generateRegistrationOptions({
     rpName: RP_NAME,
@@ -213,14 +214,14 @@ authRoutes.post('/auth/register/finish', async (c) => {
   );
   if (state !== 'open') return c.json({ error: inviteRefusal(state) }, 410);
 
-  const { rpID, rpOrigin } = relyingParty(c.env.APP_ORIGIN);
+  const { rpID, expectedOrigin } = webAuthnContext(c.env.APP_ORIGIN, c.req.url);
 
   let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
   try {
     verification = await verifyRegistrationResponse({
       response: parsed.data as unknown as RegistrationResponseJSON,
       expectedChallenge: pending.challenge,
-      expectedOrigin: rpOrigin,
+      expectedOrigin,
       expectedRPID: rpID,
       requireUserVerification: false,
     });
@@ -316,7 +317,7 @@ authRoutes.post('/auth/sign-in/begin', async (c) => {
     return c.json({ error: TOO_MANY }, 429);
   }
 
-  const { rpID } = relyingParty(c.env.APP_ORIGIN);
+  const { rpID } = webAuthnContext(c.env.APP_ORIGIN, c.req.url);
   // No allowCredentials: the browser offers whichever passkey it holds for us.
   const options = await generateAuthenticationOptions({ rpID, userVerification: 'preferred' });
   const cookie = await signChallenge(c.env.SESSION_PEPPER, {
@@ -359,14 +360,14 @@ authRoutes.post('/auth/sign-in/finish', async (c) => {
     return c.json({ error: 'That account is not active.' }, 403);
   }
 
-  const { rpID, rpOrigin } = relyingParty(c.env.APP_ORIGIN);
+  const { rpID, expectedOrigin } = webAuthnContext(c.env.APP_ORIGIN, c.req.url);
 
   let verification: Awaited<ReturnType<typeof verifyAuthenticationResponse>>;
   try {
     verification = await verifyAuthenticationResponse({
       response: parsed.data as unknown as AuthenticationResponseJSON,
       expectedChallenge: pending.challenge,
-      expectedOrigin: rpOrigin,
+      expectedOrigin,
       expectedRPID: rpID,
       credential: toWebAuthnCredential(row),
       requireUserVerification: false,
@@ -489,7 +490,7 @@ authRoutes.post('/auth/passkey/begin', async (c) => {
   if (!staff) return c.json({ error: 'Sign in to continue.' }, 401);
 
   const existing = await listPasskeys(c.env.DB, principal.staffId);
-  const { rpID } = relyingParty(c.env.APP_ORIGIN);
+  const { rpID } = webAuthnContext(c.env.APP_ORIGIN, c.req.url);
 
   const options = await generateRegistrationOptions({
     rpName: RP_NAME,
@@ -527,14 +528,14 @@ authRoutes.post('/auth/passkey/finish', async (c) => {
     return c.json({ error: 'That registration expired. Start again.' }, 400);
   }
 
-  const { rpID, rpOrigin } = relyingParty(c.env.APP_ORIGIN);
+  const { rpID, expectedOrigin } = webAuthnContext(c.env.APP_ORIGIN, c.req.url);
 
   let verification: Awaited<ReturnType<typeof verifyRegistrationResponse>>;
   try {
     verification = await verifyRegistrationResponse({
       response: parsed.data as unknown as RegistrationResponseJSON,
       expectedChallenge: pending.challenge,
-      expectedOrigin: rpOrigin,
+      expectedOrigin,
       expectedRPID: rpID,
       requireUserVerification: false,
     });
