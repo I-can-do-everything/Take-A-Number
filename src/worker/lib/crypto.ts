@@ -56,7 +56,15 @@ export async function hmacVerify(
   value: string,
   signature: string,
 ): Promise<boolean> {
-  const provided = fromBase64url(signature);
+  // A cookie is attacker-controlled, so a signature that is not even base64url
+  // has to read as a failed check rather than an exception.
+  let provided: Uint8Array<ArrayBuffer>;
+  try {
+    provided = fromBase64url(signature);
+  } catch {
+    return false;
+  }
+
   return crypto.subtle.verify(
     'HMAC',
     await hmacKey(secret),

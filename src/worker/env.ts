@@ -23,6 +23,8 @@ export interface Principal {
   businessId: string;
   role: Role;
   sessionId: string;
+  /** True for a session opened with a recovery code: passkey registration only. */
+  restricted: boolean;
 }
 
 export interface AppBindings {

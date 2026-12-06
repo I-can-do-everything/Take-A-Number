@@ -1,0 +1,99 @@
+import type { WebAuthnCredential } from '@simplewebauthn/server';
+import { fromBase64url } from './crypto';
+
+/**
+ * A row of the `passkey` table as the rest of the Worker sees it. The public key
+ * is base64url text so it survives a round trip through SQLite unchanged.
+ */
+export interface PasskeyRow {
+  id: string;
+  business_id: string;
+  staff_id: string;
+  credential_id: string;
+  public_key: string;
+  counter: number;
+  transports: string | null;
+  backed_up: number;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export interface NewPasskey {
+  businessId: string;
+  staffId: string;
+  credentialId: string;
+  publicKey: string;
+  counter: number;
+  transports: string | null;
+  backedUp: boolean;
+}
+
+export async function findPasskey(
+  db: D1Database,
+  credentialId: string,
+): Promise<PasskeyRow | null> {
+  return db
+    .prepare(
+      `SELECT id, business_id, staff_id, credential_id, public_key, counter, transports,
+              backed_up, created_at, last_used_at
+         FROM passkey
+        WHERE credential_id = ?`,
+    )
+    .bind(credentialId)
+    .first<PasskeyRow>();
+}
+
+export async function listPasskeys(db: D1Database, staffId: string): Promise<PasskeyRow[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT id, business_id, staff_id, credential_id, public_key, counter, transports,
+              backed_up, created_at, last_used_at
+         FROM passkey
+        WHERE staff_id = ?
+        ORDER BY created_at`,
+    )
+    .bind(staffId)
+    .all<PasskeyRow>();
+  return results;
+}
+
+export async function insertPasskey(db: D1Database, key: NewPasskey): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO passkey (id, business_id, staff_id, credential_id, public_key, counter,
+                            transports, backed_up, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      key.businessId,
+      key.staffId,
+      key.credentialId,
+      key.publicKey,
+      key.counter,
+      key.transports,
+      key.backedUp ? 1 : 0,
+      Date.now(),
+    )
+    .run();
+}
+
+export async function touchPasskey(
+  db: D1Database,
+  credentialId: string,
+  counter: number,
+): Promise<void> {
+  await db
+    .prepare('UPDATE passkey SET counter = ?, last_used_at = ? WHERE credential_id = ?')
+    .bind(counter, Date.now(), credentialId)
+    .run();
+}
+
+/** Shape the verifier expects. Transports are not needed for verification. */
+export function toWebAuthnCredential(row: PasskeyRow): WebAuthnCredential {
+  return {
+    id: row.credential_id,
+    publicKey: fromBase64url(row.public_key),
+    counter: row.counter,
+  };
+}

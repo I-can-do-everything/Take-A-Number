@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "79b604bb-000c-4fb7-a80b-fb44028a52a6",
+  "id": "bab24316-4ef4-48b0-be50-b1c74a5495fb",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "analytics_daily": {
@@ -1265,6 +1265,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "restricted": {
+          "name": "restricted",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         }
       },
       "indexes": {

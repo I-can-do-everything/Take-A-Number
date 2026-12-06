@@ -206,7 +206,8 @@ CREATE TABLE `session` (
 	`created_at` integer NOT NULL,
 	`expires_at` integer NOT NULL,
 	`last_seen_at` integer NOT NULL,
-	`revoked_at` integer
+	`revoked_at` integer,
+	`restricted` integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
 CREATE UNIQUE INDEX `session_token` ON `session` (`token_hash`);--> statement-breakpoint

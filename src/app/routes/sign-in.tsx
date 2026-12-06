@@ -1,6 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ApiError, getJson, post } from '../api';
 
-type State = { kind: 'idle' } | { kind: 'working' } | { kind: 'error'; message: string };
+type State =
+  | { kind: 'idle' }
+  | { kind: 'working' }
+  | { kind: 'error'; message: string }
+  | { kind: 'needs-passkey' };
+
+interface Options {
+  options: unknown;
+}
 
 /**
  * Sign-in is a passkey ceremony in two calls: the server issues options and a
@@ -9,39 +18,102 @@ type State = { kind: 'idle' } | { kind: 'working' } | { kind: 'error'; message: 
  */
 export function SignIn() {
   const [state, setState] = useState<State>({ kind: 'idle' });
+  const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState('');
+  const [recovering, setRecovering] = useState(false);
+
+  // A recovery session can do one thing, so the page offers exactly that.
+  useEffect(() => {
+    let live = true;
+    getJson<{ restricted?: boolean }>('/api/me')
+      .then((me) => {
+        if (live && me.restricted === true) setState({ kind: 'needs-passkey' });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
 
   async function signIn() {
-    setState({ kind: 'working' });
+    setBusy(true);
     try {
-      const begin = await fetch('/api/auth/sign-in/begin', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-      });
-      if (!begin.ok) throw new Error('begin failed');
-
-      const { options } = (await begin.json()) as {
-        options: { publicKey: PublicKeyCredentialRequestOptionsJSON };
-      };
-
+      const begin = await post<Options>('/api/auth/sign-in/begin');
       const { startAuthentication } = await import('@simplewebauthn/browser');
-      const assertion = await startAuthentication({ optionsJSON: options.publicKey });
+      const optionsJSON = begin.options as Parameters<typeof startAuthentication>[0]['optionsJSON'];
+      const assertion = await startAuthentication({ optionsJSON });
 
-      const finish = await fetch('/api/auth/sign-in/finish', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(assertion),
-      });
-
-      if (!finish.ok) throw new Error('finish failed');
+      await post('/api/auth/sign-in/finish', assertion);
       window.location.assign('/');
-    } catch {
+    } catch (error) {
+      setBusy(false);
       setState({
         kind: 'error',
-        message: 'That did not work. Try again, or use a recovery code.',
+        message:
+          error instanceof ApiError
+            ? error.message
+            : 'That did not work. Try again, or use a recovery code.',
       });
     }
+  }
+
+  async function addPasskey() {
+    setBusy(true);
+    try {
+      const begin = await post<Options>('/api/auth/passkey/begin');
+      const { startRegistration } = await import('@simplewebauthn/browser');
+      const optionsJSON = begin.options as Parameters<typeof startRegistration>[0]['optionsJSON'];
+      const credential = await startRegistration({ optionsJSON });
+
+      await post('/api/auth/passkey/finish', credential);
+      window.location.assign('/');
+    } catch (error) {
+      setBusy(false);
+      setState({
+        kind: 'error',
+        message: error instanceof ApiError ? error.message : 'That did not work. Try again.',
+      });
+    }
+  }
+
+  async function submitRecovery(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await post('/api/auth/recovery', { code });
+      setState({ kind: 'needs-passkey' });
+    } catch (error) {
+      setState({
+        kind: 'error',
+        message: error instanceof ApiError ? error.message : 'That code did not work.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (state.kind === 'needs-passkey') {
+    return (
+      <div className="shell">
+        <section className="sign-in">
+          <p className="label">Staff</p>
+          <h1>Add a passkey</h1>
+          <div className="notice notice--signal" style={{ marginBottom: 'var(--space-4)' }}>
+            That code is spent. Register a passkey now and this window becomes a normal session.
+          </div>
+          <div className="actions">
+            <button
+              type="button"
+              className="button button--primary"
+              onClick={addPasskey}
+              disabled={busy}
+            >
+              {busy ? 'Checking' : 'Register a passkey'}
+            </button>
+          </div>
+        </section>
+      </div>
+    );
   }
 
   return (
@@ -55,13 +127,16 @@ export function SignIn() {
         </p>
 
         <div className="actions">
+          <button type="button" className="button button--primary" onClick={signIn} disabled={busy}>
+            {busy ? 'Checking' : 'Sign in with a passkey'}
+          </button>
           <button
             type="button"
-            className="button button--primary"
-            onClick={signIn}
-            disabled={state.kind === 'working'}
+            className="button button--quiet"
+            onClick={() => setRecovering((open) => !open)}
+            aria-expanded={recovering}
           >
-            {state.kind === 'working' ? 'Checking' : 'Sign in with a passkey'}
+            Use a recovery code
           </button>
         </div>
 
@@ -71,18 +146,34 @@ export function SignIn() {
           </div>
         ) : null}
 
+        {recovering ? (
+          <form onSubmit={submitRecovery} style={{ marginTop: 'var(--space-4)' }}>
+            <div className="field">
+              <label htmlFor="recovery-code">Recovery code</label>
+              <input
+                id="recovery-code"
+                name="code"
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                autoComplete="one-time-code"
+                spellCheck={false}
+                placeholder="XXXX-XXXX"
+                required
+              />
+              <span className="hint">One of the nine codes saved at setup. Each works once.</span>
+            </div>
+            <div className="actions">
+              <button type="submit" className="button" disabled={busy}>
+                Sign in with a code
+              </button>
+            </div>
+          </form>
+        ) : null}
+
         <p style={{ marginTop: 'var(--space-4)' }}>
           Lost the passkey? A recovery code signs you in once and asks you to register a new one.
         </p>
       </section>
     </div>
   );
-}
-
-interface PublicKeyCredentialRequestOptionsJSON {
-  challenge: string;
-  rpId?: string;
-  allowCredentials?: { id: string; type: 'public-key' }[];
-  userVerification?: 'required' | 'preferred' | 'discouraged';
-  timeout?: number;
 }

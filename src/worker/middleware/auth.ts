@@ -14,6 +14,7 @@ export function attachPrincipal(): MiddlewareHandler<AppBindings> {
           businessId: session.business_id,
           role: session.role,
           sessionId: session.id,
+          restricted: session.restricted === 1,
         });
       }
     }
@@ -30,6 +31,12 @@ export function requireRole(...roles: Role[]): MiddlewareHandler<AppBindings> {
     const principal = c.get('principal');
     if (!principal) {
       return c.json({ error: 'Sign in to continue.' }, 401);
+    }
+    if (principal.restricted) {
+      return c.json(
+        { error: 'Add a new passkey before doing anything else.', code: 'restricted' },
+        403,
+      );
     }
     if (!roles.includes(principal.role)) {
       return c.json({ error: 'Your role cannot do that.' }, 403);

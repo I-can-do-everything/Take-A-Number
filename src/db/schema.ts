@@ -192,6 +192,9 @@ export const session = sqliteTable(
     expiresAt: integer('expires_at').notNull(),
     lastSeenAt: integer('last_seen_at').notNull(),
     revokedAt: integer('revoked_at'),
+    // A session opened with a recovery code: fifteen minutes, passkey
+    // registration only, nothing else.
+    restricted: integer('restricted').notNull().default(0),
   },
   (table) => [
     uniqueIndex('session_token').on(table.tokenHash),

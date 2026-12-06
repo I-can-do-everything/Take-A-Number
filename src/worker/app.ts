@@ -4,10 +4,10 @@ import type { AppBindings } from './env';
 import { recordAudit } from './lib/audit';
 import { randomToken, sha256Hex } from './lib/crypto';
 import { clearSessionCookie, sessionCookieName } from './lib/session';
-import { signToken } from './lib/tokens';
 import { attachPrincipal, requireRole } from './middleware/auth';
 import { requireSameOrigin } from './middleware/origin';
 import { securityHeaders } from './middleware/security';
+import { authRoutes } from './routes/auth';
 
 const inviteBody = z.object({
   role: z.enum(['manager', 'agent']),
@@ -25,6 +25,8 @@ export function createApp() {
   app.use('/api/*', requireSameOrigin());
   app.use('/api/*', attachPrincipal());
 
+  app.route('/api', authRoutes);
+
   app.get('/api/health', (c) => c.json({ ok: true }));
 
   app.get('/api/me', (c) => {
@@ -34,6 +36,7 @@ export function createApp() {
       staffId: principal.staffId,
       businessId: principal.businessId,
       role: principal.role,
+      restricted: principal.restricted,
     });
   });
 
@@ -94,10 +97,9 @@ export function createApp() {
     }
 
     const id = crypto.randomUUID();
-    const raw = randomToken(32);
-    const hash = await sha256Hex(raw);
+    const token = randomToken(32);
+    const hash = await sha256Hex(token);
     const exp = Date.now() + 7 * 86_400_000;
-    const token = await signToken(c.env.TICKET_KEY, { i: id, b: principal.businessId, exp });
 
     await c.env.DB.prepare(
       `INSERT INTO invite (id, business_id, role, location_id, services, token_hash, expires_at, created_by)
@@ -123,7 +125,7 @@ export function createApp() {
       metadata: { role: parsed.data.role },
     });
 
-    return c.json({ token, expiresAt: exp }, 201);
+    return c.json({ token, link: `/invite/${token}`, expiresAt: exp }, 201);
   });
 
   app.get('/api/analytics/summary', requireRole('owner', 'manager'), async (c) => {
