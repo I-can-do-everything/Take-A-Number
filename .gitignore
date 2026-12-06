@@ -27,3 +27,7 @@ Thumbs.db
 # logs
 *.log
 npm-debug.log*
+
+# local tool state and chat attachments, never part of the project
+.freebuff/
+.cloud-attachments/

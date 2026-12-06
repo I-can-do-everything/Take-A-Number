@@ -1,0 +1,97 @@
+/*
+ * Design tokens for the approved direction, Wayfinding. Colour carries meaning:
+ * green is your turn, amber is attention, red is closed. Nothing else is
+ * coloured, which is what lets those three read from across a room.
+ */
+
+:root {
+  --font-sans: "Overpass", system-ui, sans-serif;
+  --font-mono: "Overpass Mono", ui-monospace, monospace;
+
+  /* One scale, used at three sizes on a screen and rarely more. */
+  --text-sm: 0.6875rem;
+  --text-body: 1.0625rem;
+  --text-lede: 1.25rem;
+  --text-title: 2.125rem;
+  --text-display: 4.875rem;
+  --text-ticket: 6.25rem;
+
+  --leading-tight: 0.95;
+  --leading-normal: 1.5;
+  --tracking-label: 0.16em;
+  --tracking-title: -0.035em;
+
+  --space-1: 0.5rem;
+  --space-2: 0.75rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+  --space-6: 4rem;
+  --space-7: 6rem;
+
+  --rule-hairline: 1px;
+  --rule-strong: 3px;
+
+  --radius-none: 0;
+  --radius-phone: 1rem;
+
+  --duration-fast: 120ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
+
+  --measure: 62ch;
+  --shell: 75rem;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-board: #f2f1ec;
+  --color-panel: #ffffff;
+  --color-ink: #12161a;
+  --color-ink-soft: #4d5459;
+  --color-rule: #c8c6be;
+  --color-rule-strong: #12161a;
+  --color-signal: #0d6b3d;
+  --color-signal-wash: #dcece2;
+  --color-attention: #a8611a;
+  --color-stop: #9d2a22;
+  --color-band: #12161a;
+  --color-band-ink: #f2f1ec;
+  --color-focus: #0d6b3d;
+}
+
+/*
+ * The dark theme is a night board, not the light theme inverted: the board is
+ * near-black, the ink is warm white, and the three signals are lifted in chroma
+ * so they still separate from each other at a distance.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-board: #14181b;
+  --color-panel: #1c2125;
+  --color-ink: #e9eae6;
+  --color-ink-soft: #a2a9ae;
+  --color-rule: #333a40;
+  --color-rule-strong: #e9eae6;
+  --color-signal: #3ec27c;
+  --color-signal-wash: #17301f;
+  --color-attention: #e0a04a;
+  --color-stop: #e36a60;
+  --color-band: #0d1013;
+  --color-band-ink: #e9eae6;
+  --color-focus: #3ec27c;
+}
+
+@media (max-width: 56.25rem) {
+  :root {
+    --text-display: 2.75rem;
+    --text-title: 1.75rem;
+    --text-ticket: 4.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --ease-out: linear;
+  }
+}
