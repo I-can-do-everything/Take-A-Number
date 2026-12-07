@@ -41,8 +41,6 @@ const pushBody = z.object({
   }),
 });
 
-const endpointOnly = z.object({ endpoint: z.string().max(500) });
-
 export const ticketRoutes = new Hono<AppBindings>();
 
 /**
@@ -194,20 +192,6 @@ ticketRoutes.post('/ticket/push', async (c) => {
     .run();
 
   return c.json({ ok: true }, 201);
-});
-
-ticketRoutes.post('/ticket/push/remove', async (c) => {
-  const who = await ownerOf(c.env, c.req.raw);
-  if (!who) return c.json({ error: 'Join a line first.' }, 401);
-
-  const parsed = endpointOnly.safeParse(await c.req.json().catch(() => null));
-  if (!parsed.success) return c.json({ error: 'That phone could not be read.' }, 400);
-
-  await c.env.DB.prepare('DELETE FROM push_subscription WHERE endpoint = ? AND ticket_id = ?')
-    .bind(parsed.data.endpoint, who.ticketId)
-    .run();
-
-  return c.json({ ok: true });
 });
 
 /**

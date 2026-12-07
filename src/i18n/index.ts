@@ -76,10 +76,6 @@ export function setLocale(locale: Locale): void {
   active = locale;
 }
 
-export function getLocale(): Locale {
-  return active;
-}
-
 export function t(key: MessageKey, values?: Record<string, string | number>): string {
   const template = messages[active][key];
   if (values === undefined) return template;

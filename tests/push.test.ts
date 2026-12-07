@@ -146,21 +146,6 @@ describe('subscribing a phone', () => {
     expect(plain.status).toBe(400);
   });
 
-  it('forgets a phone on request', async () => {
-    const fixture = await seedLocation();
-    const { cookie } = await joined(fixture);
-    await postJson('/api/ticket/push', await phoneSubscription(), cookie);
-
-    expect((await postJson('/api/ticket/push/remove', { endpoint: ENDPOINT }, cookie)).status).toBe(
-      200,
-    );
-
-    const row = await env.DB.prepare('SELECT id FROM push_subscription WHERE endpoint = ?')
-      .bind(ENDPOINT)
-      .first();
-    expect(row).toBeNull();
-  });
-
   it('answers the public key the browser needs', async () => {
     const response = await SELF.fetch(`${ORIGIN}/api/ticket/push`);
     expect(await response.json()).toEqual({ key: 'test-vapid-public-key' });
