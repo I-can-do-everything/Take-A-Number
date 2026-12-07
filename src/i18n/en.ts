@@ -71,6 +71,22 @@ export const en = {
   'kiosk.submit': 'Take a number',
   'kiosk.after': 'You are in line. Watch the screen.',
   'kiosk.reset': 'Back to the start',
+
+  'display.nowServing': 'Now serving',
+  'display.next': 'Next',
+  'display.waiting': 'Nobody is waiting',
+  'display.paused': 'This line is paused',
+  'display.closed': 'This location is closed',
+  'display.noCounters': 'Ask the desk',
+  'display.reconnecting': 'Reconnecting',
+  'display.connecting': 'Connecting to the board',
+  'display.spoken': 'Number {number}, {counter}.',
+  'display.pairTitle': 'Pair this display',
+  'display.pairLede': 'Enter the six-character code shown on the staff console.',
+  'display.pairCode': 'Code',
+  'display.pairSubmit': 'Pair',
+  'display.pairCancel': 'Back to the board',
+  'display.pairFailed': 'That code did not work. Ask for a new one.',
 } as const;
 
 export type MessageKey = keyof typeof en;

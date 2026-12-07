@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { Console } from './routes/console';
+import { Display } from './routes/display';
 import { Home } from './routes/home';
 import { Invite } from './routes/invite';
 import { Join, JoinAtService, Kiosk } from './routes/join';
@@ -75,6 +76,13 @@ const joinServiceRoute = createRoute({
   component: JoinAtService,
 });
 
+/** A screen on a wall has no navigation and no staff chrome at all. */
+const displayRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/display',
+  component: Display,
+});
+
 /** A tablet in a doorway shows the same screen without the staff header. */
 const kioskRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -98,6 +106,7 @@ const routeTree = rootRoute.addChildren([
   joinRoute,
   joinServiceRoute,
   kioskRoute,
+  displayRoute,
   ticketRoute,
 ]);
 

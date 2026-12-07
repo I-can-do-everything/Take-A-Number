@@ -313,6 +313,176 @@
   margin-bottom: 0;
 }
 
+/* The wall: numbers only, readable from five meters. */
+.display {
+  min-height: 100dvh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-board);
+  color: var(--color-ink);
+}
+
+.display--pair {
+  align-items: center;
+  justify-content: center;
+}
+
+.display__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border-bottom: var(--rule-strong) solid var(--color-rule-strong);
+  padding-bottom: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.display__brand {
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.display__place {
+  color: var(--color-ink-soft);
+}
+
+.display__clock {
+  font-family: var(--font-mono);
+  font-size: var(--text-lede);
+  font-variant-numeric: tabular-nums;
+}
+
+.display__grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.display__title {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 400;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+  margin-bottom: var(--space-3);
+}
+
+.display__counters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  gap: var(--space-4);
+}
+
+.display__counter {
+  border: var(--rule-hairline) solid var(--color-rule);
+  padding: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.display__number {
+  font-family: var(--font-mono);
+  font-size: var(--text-display);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.display__number--empty {
+  color: var(--color-ink-soft);
+}
+
+.display__counter-name {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+
+.display__next {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.display__next li {
+  font-family: var(--font-mono);
+  font-size: 2.5rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.display__note {
+  font-size: var(--text-lede);
+  color: var(--color-attention);
+}
+
+.display__status {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+
+/* Five taps here open pairing: a wall has no keyboard to press a shortcut on. */
+.display__pair-tap {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.display-pair {
+  max-width: 26rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.display-pair__title {
+  font-size: var(--text-title);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.display-pair__lede {
+  color: var(--color-ink-soft);
+}
+
+.display-pair__code {
+  font-family: var(--font-mono);
+  font-size: var(--text-lede);
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+
+.console__pair {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
 /* The customer side: one number, one action, readable at arm's length. */
 .join {
   max-width: 34rem;
@@ -497,6 +667,10 @@
 
 @media (max-width: 56.25rem) {
   .console__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .display__grid {
     grid-template-columns: minmax(0, 1fr);
   }
 

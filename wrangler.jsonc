@@ -5,6 +5,9 @@
   "compatibility_date": "2026-12-06",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // Changes with every deployment. The wall display compares it on its poll and
+  // reloads once, so an unattended screen picks up new code by itself.
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "assets": {
     "not_found_handling": "single-page-application",
     // Without this the single-page fallback would answer /api/* with index.html

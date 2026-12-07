@@ -137,6 +137,29 @@ test('one person can set up the business, sign in, invite someone and recover', 
     await expect(page.getByText('No counter is set up for this location.')).toBeVisible();
   });
 
+  await test.step('a wall display is paired and reads the board alone', async () => {
+    await page.getByRole('button', { name: 'Pair a display' }).click();
+    const code = (await page.locator('.console__pair strong').textContent()) ?? '';
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+
+    const wallContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const wall = await wallContext.newPage();
+
+    // An unpaired screen asks for a code and carries no staff chrome.
+    await wall.goto('/display');
+    await expect(wall.getByRole('heading', { name: 'Pair this display' })).toBeVisible();
+    await expect(wall.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+
+    await wall.getByLabel('Code').fill(code);
+    await wall.getByRole('button', { name: 'Pair' }).click();
+
+    await expect(wall.getByRole('heading', { name: 'Now serving' })).toBeVisible();
+    await expect(wall.getByText('Ask the desk')).toBeVisible();
+    await scan(wall);
+
+    await wallContext.close();
+  });
+
   await test.step('a second setup attempt is refused', async () => {
     const response = await page.request.get('/api/setup');
     expect(await response.json()).toEqual({ open: false });

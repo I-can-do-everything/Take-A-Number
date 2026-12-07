@@ -38,6 +38,8 @@ export async function wipe(): Promise<void> {
     'business',
     'ticket',
     'push_subscription',
+    'display_pairing_code',
+    'display',
     'audit_log',
   ];
   for (const table of tables) await env.DB.prepare(`DELETE FROM ${table}`).run();

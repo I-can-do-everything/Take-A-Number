@@ -19,6 +19,8 @@ export interface Env {
   WRITE_LIMIT: RateLimit;
   /** One object per location: the live queue and its sequence number. */
   LOCATION: DurableObjectNamespace;
+  /** Injected by Cloudflare per deployment; absent in local dev and tests. */
+  CF_VERSION_METADATA?: { id: string };
 }
 
 export type Role = 'owner' | 'manager' | 'agent';

@@ -45,6 +45,8 @@ export type LocationConfig = z.infer<typeof locationConfigSchema>;
 export const socketScopeSchema = z.object({
   services: z.array(idSchema).max(20).nullable(),
   ticket: idSchema.optional(),
+  /** A paired wall display gets the board shape and never the staff one. */
+  board: z.literal(true).optional(),
 });
 
 export type SocketScope = z.infer<typeof socketScopeSchema>;

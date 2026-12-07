@@ -65,13 +65,14 @@ function Account() {
 }
 
 export function Shell() {
-  const kiosk = useRouterState({
-    select: (state) => state.location.pathname.startsWith('/kiosk/'),
+  const bare = useRouterState({
+    select: (state) =>
+      state.location.pathname === '/display' || state.location.pathname.startsWith('/kiosk/'),
   });
 
-  // A kiosk is a tablet on a wall, not a site someone browses: no navigation
-  // out of the one screen it exists for.
-  if (kiosk) {
+  // A kiosk and a wall display are devices, not sites someone browses: no
+  // navigation out of the one screen each exists for.
+  if (bare) {
     return (
       <main id="main">
         <Outlet />

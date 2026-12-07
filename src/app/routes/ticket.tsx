@@ -4,6 +4,7 @@ import { t } from '../../i18n';
 import type { CustomerView } from '../../worker/queue/view';
 import { ApiError, getJson, post } from '../api';
 import { enableNotifications, type NotifyState, notifyState } from '../push';
+import { chime } from '../sound';
 
 interface TicketBody {
   view: CustomerView;
@@ -22,34 +23,6 @@ function since(ms: number): string {
 function clock(at: number | null): string {
   if (at === null) return '';
   return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(at);
-}
-
-/**
- * The chime is two tones from the browser's own audio engine, so the app ships
- * no sound file. A browser that blocks audio until a tap simply stays silent;
- * the screen has already changed by then.
- */
-function chime(): void {
-  try {
-    const context = new AudioContext();
-    for (const [index, frequency] of [880, 1174.66].entries()) {
-      const start = context.currentTime + index * 0.22;
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.type = 'sine';
-      oscillator.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.2, start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start(start);
-      oscillator.stop(start + 0.2);
-    }
-    window.setTimeout(() => void context.close(), 1_200);
-  } catch {
-    // Sound is a courtesy, not the delivery.
-  }
 }
 
 function Ended({ title, children }: { title: string; children?: ReactNode }) {

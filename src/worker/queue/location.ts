@@ -23,7 +23,7 @@ import {
   type SocketScope,
   socketScopeSchema,
 } from './protocol';
-import { type CustomerView, customerView, staffView } from './view';
+import { boardView, type CustomerView, customerView, staffView } from './view';
 
 /**
  * One object per location. It holds the live queue and nothing else: the
@@ -357,6 +357,10 @@ export class LocationQueue implements DurableObject {
   }
 
   private viewFor(scope: SocketScope) {
+    // A display is checked first: its scope names no services, which would
+    // otherwise read as every line and send it a staff view.
+    if (scope.board === true) return boardView(this.snapshot(Date.now()));
+
     if (scope.ticket !== undefined) {
       const view = this.ticketView(scope.ticket);
       // A ticket the object has never heard of is not shown as a queue: the

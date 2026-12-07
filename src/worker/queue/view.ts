@@ -122,6 +122,41 @@ export function staffView(snapshot: QueueSnapshot, inScope: Set<string> | null) 
 export type QueueView = ReturnType<typeof staffView>;
 
 /**
+ * What a wall shows, and the whole of it: the number at each open counter, the
+ * next six numbers, and whether the line is moving. No name, no wait, no id, so
+ * the public screen has nothing private to leak.
+ */
+export function boardView(snapshot: QueueSnapshot) {
+  const counters = snapshot.counters
+    .filter((counter) => counter.open)
+    .map((counter) => {
+      const held = snapshot.tickets.find(
+        (ticket) =>
+          ticket.counterId === counter.id &&
+          (ticket.state === 'called' || ticket.state === 'serving'),
+      );
+      return { name: counter.name, number: held?.number ?? null };
+    });
+
+  const next = snapshot.tickets
+    .filter((ticket) => ticket.state === 'waiting')
+    .sort((a, b) => a.issuedAt - b.issuedAt || a.numberInt - b.numberInt)
+    .slice(0, 6)
+    .map((ticket) => ticket.number);
+
+  return {
+    seq: snapshot.seq,
+    now: snapshot.now,
+    locationOpen: snapshot.locationOpen,
+    paused: snapshot.services.some((service) => service.paused),
+    counters,
+    next,
+  };
+}
+
+export type BoardView = ReturnType<typeof boardView>;
+
+/**
  * The customer's shape. It holds their own ticket and, about everybody else,
  * numbers only: no first name, no device, no wait. Only what a screen draws
  * travels, so a socket message stays small and a leak has nowhere to hide. The

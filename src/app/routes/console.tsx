@@ -48,6 +48,8 @@ export function Console() {
   const [counterId, setCounterId] = useState<string | null>(null);
   const [serviceId, setServiceId] = useState<string | null>(null);
   const [moveTo, setMoveTo] = useState('');
+  const [pairCode, setPairCode] = useState<string | null>(null);
+  const [pairing, setPairing] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -228,6 +230,23 @@ export function Console() {
     void send({ type: 'transfer', ticketId: current.id, targetServiceId });
   };
 
+  // Pairing lives here until the admin area exists: a manager at the console is
+  // standing next to the screen that needs the code.
+  const pairDisplay = async (): Promise<void> => {
+    if (!location) return;
+
+    setPairing(true);
+    setFailure(null);
+    try {
+      const reply = await post<{ code: string }>('/api/displays', { locationId: location.id });
+      setPairCode(reply.code);
+    } catch (error) {
+      setFailure(message(error));
+    } finally {
+      setPairing(false);
+    }
+  };
+
   // Shortcuts read the latest handlers through a ref, so the listener is bound
   // once and still sees the current ticket.
   const latest = useRef<Record<string, () => void>>({});
@@ -347,6 +366,22 @@ export function Console() {
             </button>
           ))}
         </fieldset>
+
+        <div className="console__pair">
+          <button
+            type="button"
+            className="button"
+            onClick={() => void pairDisplay()}
+            disabled={pairing}
+          >
+            Pair a display
+          </button>
+          {pairCode ? (
+            <p className="console__hint">
+              Code <strong>{pairCode}</strong>. Enter it on the display within two minutes.
+            </p>
+          ) : null}
+        </div>
       </header>
 
       {!connected ? (

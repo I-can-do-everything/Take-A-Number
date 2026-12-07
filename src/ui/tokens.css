@@ -52,7 +52,8 @@
   --color-rule-strong: #12161a;
   --color-signal: #0d6b3d;
   --color-signal-wash: #dcece2;
-  --color-attention: #a8611a;
+  /* Dark enough for body-size text on the board: 4.8:1, not 4.2:1. */
+  --color-attention: #9a5a12;
   --color-stop: #9d2a22;
   --color-band: #12161a;
   --color-band-ink: #f2f1ec;
