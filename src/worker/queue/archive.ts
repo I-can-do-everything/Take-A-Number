@@ -1,5 +1,6 @@
 import { isTerminal, type Ticket } from '../../core/queue';
 import type { Env } from '../env';
+import { queueTicketEvents } from '../webhooks/deliver';
 import { askObject } from './client';
 import type { LocationConfig } from './protocol';
 
@@ -60,6 +61,28 @@ export async function archiveFinished(env: Env, config: LocationConfig): Promise
       type: 'archived',
       config,
       ids: tickets.map((ticket) => ticket.id),
+    });
+
+    // After the archive write, so a retried batch cannot announce a ticket twice.
+    await queueTicketEvents(
+      env,
+      business.business_id,
+      tickets.map((ticket) => ({
+        id: ticket.id,
+        number: ticket.number,
+        serviceId: ticket.serviceId,
+        state: ticket.state,
+        issuedAt: ticket.issuedAt,
+        finishedAt: ticket.finishedAt,
+        counterId: ticket.counterId,
+        late: ticket.late,
+      })),
+    ).catch((error) => {
+      console.error(
+        'webhook queue',
+        config.locationId,
+        error instanceof Error ? error.name : 'unknown',
+      );
     });
 
     written += tickets.length;

@@ -42,6 +42,10 @@ export async function wipe(): Promise<void> {
     'push_subscription',
     'display_pairing_code',
     'display',
+    'api_key',
+    'webhook_delivery',
+    'webhook_endpoint',
+    'analytics_daily',
     'audit_log',
   ];
   for (const table of tables) await env.DB.prepare(`DELETE FROM ${table}`).run();

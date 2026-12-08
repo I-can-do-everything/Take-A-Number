@@ -39,6 +39,8 @@ export interface AppBindings {
   Bindings: Env;
   Variables: {
     principal?: Principal;
+    /** Set by the bearer-key check on the versioned API, and nowhere else. */
+    api?: { businessId: string; keyId: string; scope: 'read' | 'write' };
     requestId: string;
   };
 }

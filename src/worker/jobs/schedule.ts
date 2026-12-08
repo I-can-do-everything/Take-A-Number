@@ -3,6 +3,7 @@ import { startOfLocalDay } from '../analytics/report';
 import type { Env } from '../env';
 import { archiveFinished } from '../queue/archive';
 import { loadLocationConfig } from '../queue/config';
+import { deliverWebhooks } from '../webhooks/deliver';
 
 /**
  * A finished ticket is archived from the request that finished it. The alarm
@@ -22,6 +23,12 @@ export async function runFrequent(env: Env): Promise<void> {
     } catch (error) {
       console.error('archive', row.id, error instanceof Error ? error.name : 'unknown');
     }
+  }
+
+  try {
+    await deliverWebhooks(env);
+  } catch (error) {
+    console.error('webhooks', error instanceof Error ? error.name : 'unknown');
   }
 }
 

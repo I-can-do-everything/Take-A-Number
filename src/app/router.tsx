@@ -121,6 +121,18 @@ const adminDisplaysRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/admin-displays'), 'AdminDisplays'),
 });
 
+const adminApiKeysRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/api-keys',
+  component: lazyRouteComponent(() => import('./routes/admin-api-keys'), 'AdminApiKeys'),
+});
+
+const adminWebhooksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/webhooks',
+  component: lazyRouteComponent(() => import('./routes/admin-webhooks'), 'AdminWebhooks'),
+});
+
 const adminAuditRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/audit',
@@ -180,6 +192,8 @@ const routeTree = rootRoute.addChildren([
   adminHoursRoute,
   adminStaffRoute,
   adminDisplaysRoute,
+  adminApiKeysRoute,
+  adminWebhooksRoute,
   adminAuditRoute,
   tokensRoute,
   inviteRoute,

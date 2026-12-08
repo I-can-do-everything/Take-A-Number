@@ -116,6 +116,12 @@ export function AdminNav() {
       <Link to="/admin/displays" activeProps={{ 'aria-current': 'page' }}>
         Displays
       </Link>
+      <Link to="/admin/api-keys" activeProps={{ 'aria-current': 'page' }}>
+        API keys
+      </Link>
+      <Link to="/admin/webhooks" activeProps={{ 'aria-current': 'page' }}>
+        Webhooks
+      </Link>
       <Link to="/admin/audit" activeProps={{ 'aria-current': 'page' }}>
         Audit log
       </Link>

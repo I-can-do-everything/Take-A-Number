@@ -9,9 +9,11 @@ import { requireSameOrigin } from './middleware/origin';
 import { securityHeaders } from './middleware/security';
 import { adminRoutes } from './routes/admin';
 import { adminAnalyticsRoutes } from './routes/admin-analytics';
+import { adminDeveloperRoutes } from './routes/admin-developer';
 import { adminPeopleRoutes } from './routes/admin-people';
 import { authRoutes } from './routes/auth';
 import { displayRoutes } from './routes/display';
+import { publicApiRoutes } from './routes/public-api';
 import { queueRoutes } from './routes/queue';
 import { setupRoutes } from './routes/setup';
 import { ticketRoutes } from './routes/ticket';
@@ -29,10 +31,17 @@ export function createApp() {
     await next();
   });
   app.use('*', securityHeaders());
-  app.use('/api/*', requireSameOrigin());
+  // A server calls the versioned API, so it has no Origin to check; every other
+  // route is a browser and is held to one.
+  app.use('/api/*', async (c, next) => {
+    if (c.req.path.startsWith('/api/v1')) return next();
+    return requireSameOrigin()(c, next);
+  });
   app.use('/api/*', attachPrincipal());
 
+  app.route('/api/v1', publicApiRoutes);
   app.route('/api', adminAnalyticsRoutes);
+  app.route('/api', adminDeveloperRoutes);
   app.route('/api', adminPeopleRoutes);
   app.route('/api', adminRoutes);
   app.route('/api', authRoutes);
