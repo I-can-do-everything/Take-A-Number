@@ -16,7 +16,7 @@ const RETRY_MS = 5_000;
 export function PublicBoard() {
   const { joinCode } = useParams({ from: '/$joinCode/board' });
   const [body, setBody] = useState<BoardBody | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [off, setOff] = useState(false);
   const [offline, setOffline] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
@@ -34,7 +34,7 @@ export function PublicBoard() {
         const next = await getJson<BoardBody>(`/api/board/${encodeURIComponent(joinCode)}`);
         if (stopped) return;
         setBody(next);
-        setFailure(null);
+        setOff(false);
         setOffline(false);
         timer = window.setTimeout(() => void read(), POLL_MS);
       } catch (error) {
@@ -43,7 +43,7 @@ export function PublicBoard() {
         // A board that is off stays off: there is nothing to retry into.
         if (error instanceof ApiError && error.status === 404) {
           setBody(null);
-          setFailure(error.message);
+          setOff(true);
           return;
         }
 
@@ -63,10 +63,8 @@ export function PublicBoard() {
   if (body === null) {
     return (
       <div className="display display--pair">
-        <h1 className="display-pair__title">
-          {failure === null ? t('board.loading') : t('board.offTitle')}
-        </h1>
-        <p className="display-pair__lede">{failure ?? t('display.connecting')}</p>
+        <h1 className="display-pair__title">{off ? t('board.offTitle') : t('board.loading')}</h1>
+        <p className="display-pair__lede">{off ? t('board.offLede') : t('display.connecting')}</p>
       </div>
     );
   }
