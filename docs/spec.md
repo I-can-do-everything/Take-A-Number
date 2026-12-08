@@ -320,7 +320,7 @@ Every table carries `business_id` except `business` itself, so a tenant filter i
 
 **ticket** — the finished archive. `id` pk (the same id the object used), `business_id`, `location_id`, `service_id`, `number` (text), `number_int` (integer), `counter_id`, `state` (`served`, `no_show`, `left`, `transferred`), `source` (`qr`, `link`, `kiosk`, `walkin`), `first_name` (null), `issued_at`, `called_at`, `served_at`, `finished_at`, `wait_seconds`, `service_seconds`, `transfer_to_ticket_id`, `late` (integer). Indexes: `(business_id, finished_at)`, `(location_id, finished_at)`, `(service_id, finished_at)`, unique `(service_id, number_int, date(issued_at))`.
 
-**analytics_daily** — `business_id`, `location_id`, `service_id`, `day` (YYYY-MM-DD), `issued`, `served`, `no_shows`, `leaves`, `transfers`, `wait_p50`, `wait_p90`, `service_p50`, `peak_hour`. Primary key `(service_id, day)`.
+**analytics_daily** — `business_id`, `location_id`, `service_id`, `day` (YYYY-MM-DD), `issued`, `served`, `no_shows`, `leaves`, `transfers`, `wait_p50`, `wait_p90`, `service_p50`, `peak_hour`. Primary key `(service_id, day)`. A ticket belongs to the day it finished, so `day` is the finish day and `issued` counts the tickets that ended that day, not the tickets handed out that day. The name `issued` comes from the plan and is kept, because the nightly roll-up and the analytics screen have to count the same rows.
 
 **push_subscription** — `id` pk, `ticket_id`, `endpoint` (text), `p256dh`, `auth`, `created_at`, `failed_at`. Index: `ticket_id`, unique `endpoint`.
 
@@ -354,7 +354,7 @@ A terminal transition writes the ticket to the `outbox` table in the same transa
 
 If the D1 write fails, the rows stay in the outbox and the alarm retries with a backoff that caps at ten minutes. The live rows are not deleted until their archive write succeeds, so a D1 outage delays analytics but never loses a ticket.
 
-The nightly job then rolls `ticket` into `analytics_daily` for the previous day, in SQL that D1 executes, because a cron trigger on the free plan has ten milliseconds of CPU.
+The nightly job then rolls `ticket` into `analytics_daily` for the previous day, selecting on `finished_at`, so yesterday is closed and complete before it is counted, in SQL that D1 executes, because a cron trigger on the free plan has ten milliseconds of CPU.
 
 ## 6. Two decisions about language
 

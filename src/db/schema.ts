@@ -358,6 +358,9 @@ export const analyticsDaily = sqliteTable(
     locationId: text('location_id').notNull(),
     serviceId: text('service_id').notNull(),
     day: text('day').notNull(),
+    // A ticket belongs to the day it finished, so this counts the tickets that
+    // ended that day, not the tickets handed out that day. The name comes from
+    // the plan and stays, so the roll-up and the analytics screen agree.
     issued: integer('issued').notNull().default(0),
     served: integer('served').notNull().default(0),
     noShows: integer('no_shows').notNull().default(0),
