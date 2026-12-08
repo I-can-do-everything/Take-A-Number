@@ -3,6 +3,7 @@ import {
   type Actor,
   type CounterState,
   isTerminal,
+  type JoinSource,
   mayConfigure,
   mayRunQueue,
   type QueueState,
@@ -17,8 +18,6 @@ export type FailureCode = 'not_found' | 'wrong_state' | 'not_allowed' | 'guard' 
 export type Outcome =
   | { ok: true; state: QueueState; ticketId: string | null }
   | { ok: false; code: FailureCode; reason: string; ticketId?: string };
-
-export type JoinSource = 'qr' | 'link' | 'kiosk' | 'walkin';
 
 export type Command =
   | {
@@ -122,6 +121,7 @@ export function applyCommand(state: QueueState, command: Command): Outcome {
       next.tickets.push({
         id: command.ticketId,
         serviceId: command.serviceId,
+        source: command.source,
         number: issued.number,
         numberInt: issued.numberInt,
         state: 'waiting',
@@ -304,6 +304,7 @@ export function applyCommand(state: QueueState, command: Command): Outcome {
       next.tickets.push({
         id: command.newTicketId,
         serviceId: target.id,
+        source: ticket.source,
         number: issued.number,
         numberInt: issued.numberInt,
         state: 'waiting',

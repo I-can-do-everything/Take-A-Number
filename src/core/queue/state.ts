@@ -69,9 +69,14 @@ export interface CounterState {
   serviceIds: string[];
 }
 
+/** Where a ticket came from, which the finished archive records. */
+export type JoinSource = 'qr' | 'link' | 'kiosk' | 'walkin';
+
 export interface Ticket {
   id: string;
   serviceId: string;
+  /** Where the ticket came from, which the finished archive records. */
+  source: JoinSource;
   number: string;
   numberInt: number;
   state: TicketState;

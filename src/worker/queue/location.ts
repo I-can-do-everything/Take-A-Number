@@ -64,9 +64,17 @@ export class LocationQueue implements DurableObject {
       `CREATE TABLE IF NOT EXISTS finished_ticket (
          id TEXT PRIMARY KEY,
          finished_at INTEGER NOT NULL,
-         payload TEXT NOT NULL
+         payload TEXT NOT NULL,
+         archived_at INTEGER
        )`,
     );
+    // An object created before the archive path existed has the table without
+    // the column, and SQLite has no ADD COLUMN IF NOT EXISTS.
+    try {
+      this.ctx.storage.sql.exec('ALTER TABLE finished_ticket ADD COLUMN archived_at INTEGER');
+    } catch {
+      // The column is already there, which is the normal case.
+    }
     // A socket can wake a sleeping object, and a wake has no request carrying a
     // configuration, so the last one is kept for the alarm and the socket.
     this.ctx.storage.sql.exec(
@@ -155,6 +163,41 @@ export class LocationQueue implements DurableObject {
 
         await this.commit(outcome.state, now);
         return Response.json(this.success(outcome.ticketId, now));
+      }
+
+      case 'finished': {
+        const rows = this.ctx.storage.sql
+          .exec(
+            `SELECT payload FROM finished_ticket
+              WHERE archived_at IS NULL
+              ORDER BY finished_at
+              LIMIT ?`,
+            body.limit,
+          )
+          .toArray();
+
+        const tickets: Ticket[] = [];
+        for (const row of rows) {
+          if (typeof row.payload !== 'string') continue;
+          try {
+            tickets.push(JSON.parse(row.payload) as Ticket);
+          } catch {
+            // A row that cannot be read is not worth blocking the rest.
+          }
+        }
+
+        return Response.json({ tickets });
+      }
+
+      case 'archived': {
+        for (const id of body.ids) {
+          this.ctx.storage.sql.exec(
+            'UPDATE finished_ticket SET archived_at = ? WHERE id = ?',
+            now,
+            id,
+          );
+        }
+        return Response.json({ ok: true });
       }
 
       case 'ticket': {

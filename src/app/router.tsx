@@ -79,6 +79,12 @@ const adminRoute = createRoute({
   },
 });
 
+const adminAnalyticsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/analytics',
+  component: lazyRouteComponent(() => import('./routes/admin-analytics'), 'AdminAnalytics'),
+});
+
 const adminLocationsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin/locations',
@@ -167,6 +173,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   setupRoute,
   adminRoute,
+  adminAnalyticsRoute,
   adminLocationsRoute,
   adminServicesRoute,
   adminCountersRoute,

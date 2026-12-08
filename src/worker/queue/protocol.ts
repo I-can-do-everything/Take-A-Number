@@ -85,6 +85,18 @@ const staffActorSchema = z.enum(['agent', 'manager', 'owner']);
 
 export const queueRequestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('snapshot'), config: locationConfigSchema }),
+  /** Tickets that ended and have not reached D1 yet, oldest first. */
+  z.object({
+    type: z.literal('finished'),
+    config: locationConfigSchema,
+    limit: z.number().int().min(1).max(500),
+  }),
+  /** The Worker has written these rows, so they never need sending again. */
+  z.object({
+    type: z.literal('archived'),
+    config: locationConfigSchema,
+    ids: z.array(idSchema).max(500),
+  }),
   z.object({
     type: z.literal('join'),
     config: locationConfigSchema,

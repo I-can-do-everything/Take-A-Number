@@ -1,8 +1,8 @@
 import { createApp } from './app';
+import type { Env } from './env';
+import { runFrequent, runNightly } from './jobs/schedule';
 
 export { LocationQueue } from './queue/location';
-
-import type { Env } from './env';
 
 const app = createApp();
 
@@ -19,4 +19,18 @@ export default {
     }
     return app.fetch(request, env, ctx);
   },
+
+  /**
+   * Two triggers share this handler: the nightly roll-up, and the five-minute
+   * sweep that archives a ticket the alarm or a customer ended.
+   */
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (event.cron === NIGHTLY) {
+      ctx.waitUntil(runNightly(env));
+      return;
+    }
+    ctx.waitUntil(runFrequent(env));
+  },
 } satisfies ExportedHandler<Env>;
+
+const NIGHTLY = '0 3 * * *';

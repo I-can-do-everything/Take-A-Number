@@ -6,6 +6,7 @@ import type { AppBindings, Env } from '../env';
 import { readTicketToken } from '../lib/ticket-cookie';
 import { ticketTokenSchema, verifyToken } from '../lib/tokens';
 import { isSameOrigin } from '../middleware/origin';
+import { archiveFinished } from '../queue/archive';
 import { askObject, encodeJson } from '../queue/client';
 import { loadHoursPattern, loadLocationConfig, locationByJoinCode } from '../queue/config';
 import type { QueueSnapshot, TicketReply } from '../queue/protocol';
@@ -153,6 +154,11 @@ async function change(c: Context<AppBindings>, type: 'markLate' | 'undoLate' | '
 
   if (!reply.ok) {
     return c.json({ error: reply.reason ?? 'That did not work. Try again.' }, 409);
+  }
+
+  // Leaving ends a ticket, so the archive is written before the answer.
+  if (type === 'leave') {
+    await archiveFinished(c.env, location.config).catch(() => undefined);
   }
 
   return c.json({ view: reply.view });

@@ -6,6 +6,7 @@ import { ticketCookie } from '../lib/ticket-cookie';
 import { signToken } from '../lib/tokens';
 import { requireRole } from '../middleware/auth';
 import { isSameOrigin } from '../middleware/origin';
+import { archiveFinished } from '../queue/archive';
 import { askObject, encodeJson } from '../queue/client';
 import {
   assignedServices,
@@ -13,7 +14,7 @@ import {
   loadLocationConfig,
   locationByJoinCode,
 } from '../queue/config';
-import type { CommandReply, QueueRequest, QueueSnapshot } from '../queue/protocol';
+import type { CommandReply, LocationConfig, QueueRequest, QueueSnapshot } from '../queue/protocol';
 import { type QueueView, scopeSet, staffView } from '../queue/view';
 
 const idSchema = z.string().min(1).max(64);
@@ -74,6 +75,19 @@ function refusal(reply: CommandReply, view?: QueueView) {
   const body: { error: string; queue?: QueueView } = { error: reply.reason };
   if (view) body.queue = view;
   return { status: refusalStatus(reply.code), body };
+}
+
+/**
+ * The archive is best effort at the moment it happens: the ticket stays in the
+ * object until the row is written, and the next action or the nightly sweep
+ * tries again.
+ */
+async function archive(env: Env, config: LocationConfig): Promise<void> {
+  try {
+    await archiveFinished(env, config);
+  } catch (error) {
+    console.error('archive', config.locationId, error instanceof Error ? error.name : 'unknown');
+  }
 }
 
 async function withinWriteLimit(limiter: RateLimit, key: string): Promise<boolean> {
@@ -223,6 +237,10 @@ queueRoutes.post(
 
     const called = reply.view.tickets.find((ticket) => ticket.id === reply.ticketId) ?? null;
 
+    // Calling next can finish the ticket that was being served, so the archive
+    // is written before the answer goes back rather than on a later request.
+    await archive(c.env, location.config);
+
     return c.json({
       ok: true,
       called: called ? { id: called.id, number: called.number, serviceId: called.serviceId } : null,
@@ -275,6 +293,8 @@ queueRoutes.post('/q/:locationId/command', requireRole('owner', 'manager', 'agen
       .bind(parsed.data.type === 'openCounter' ? 1 : 0, parsed.data.counterId, locationId)
       .run();
   }
+
+  await archive(c.env, location.config);
 
   // A walk-in has no phone, so the number has to come back to the desk, the
   // only place that can hand it over.

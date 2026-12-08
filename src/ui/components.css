@@ -1025,6 +1025,81 @@
   vertical-align: top;
 }
 
+.admin__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-3);
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.admin__stat {
+  font-family: var(--font-mono);
+  font-size: var(--text-lede);
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+
+.admin__bars {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-1);
+}
+
+.admin__bar-row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 14rem) 1fr auto;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.9375rem;
+}
+
+.admin__bar {
+  display: block;
+  block-size: 0.75rem;
+  background: var(--color-signal);
+}
+
+.admin__bar-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin__heat th,
+.admin__heat td {
+  text-align: center;
+  padding: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin__heat th[scope="row"] {
+  text-align: start;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+/* Four steps, and the number in the cell carries the same information. */
+.admin__cell {
+  min-inline-size: 1.75rem;
+}
+
+.admin__cell--1 {
+  background: color-mix(in srgb, var(--color-signal) 12%, transparent);
+}
+
+.admin__cell--2 {
+  background: color-mix(in srgb, var(--color-signal) 26%, transparent);
+}
+
+.admin__cell--3 {
+  background: color-mix(in srgb, var(--color-signal) 44%, transparent);
+}
+
+.admin__cell--4 {
+  background: color-mix(in srgb, var(--color-signal) 68%, transparent);
+}
+
 .admin__table th {
   font-family: var(--font-mono);
   font-size: var(--text-sm);
