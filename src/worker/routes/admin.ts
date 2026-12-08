@@ -15,6 +15,13 @@ import { requireRole } from '../middleware/auth';
 import { askObject } from '../queue/client';
 import { loadHoursPattern, loadLocationConfig } from '../queue/config';
 import type { CommandReply } from '../queue/protocol';
+import {
+  counterInBusiness,
+  type LocationRow,
+  locationInBusiness,
+  serviceIdsAt,
+  serviceInBusiness,
+} from './admin-support';
 
 /**
  * Configuration is read from D1 by every queue request, so a change here takes
@@ -100,14 +107,6 @@ const hoursBody = z.object({
       message: 'A date can only appear once.',
     }),
 });
-
-interface LocationRow {
-  id: string;
-  name: string;
-  address: string | null;
-  time_zone: string;
-  join_code: string;
-}
 
 interface ServiceRow {
   id: string;
@@ -211,67 +210,6 @@ function mapService(row: ServiceRow) {
     capacityPerDay: row.capacity_per_day,
     serviceSecondsOverride: row.service_seconds_override,
   };
-}
-
-async function locationInBusiness(
-  db: D1Database,
-  businessId: string,
-  locationId: string,
-): Promise<LocationRow | null> {
-  return db
-    .prepare(
-      `SELECT id, name, address, time_zone, join_code
-         FROM location
-        WHERE id = ? AND business_id = ? AND archived_at IS NULL`,
-    )
-    .bind(locationId, businessId)
-    .first<LocationRow>();
-}
-
-async function serviceInBusiness(
-  db: D1Database,
-  businessId: string,
-  serviceId: string,
-): Promise<{ id: string; location_id: string } | null> {
-  return db
-    .prepare(
-      `SELECT s.id, s.location_id
-         FROM service s
-         JOIN location l ON l.id = s.location_id
-        WHERE s.id = ? AND s.business_id = ? AND l.archived_at IS NULL`,
-    )
-    .bind(serviceId, businessId)
-    .first<{ id: string; location_id: string }>();
-}
-
-async function counterInBusiness(
-  db: D1Database,
-  businessId: string,
-  counterId: string,
-): Promise<{ id: string; location_id: string } | null> {
-  return db
-    .prepare(
-      `SELECT c.id, c.location_id
-         FROM counter c
-         JOIN location l ON l.id = c.location_id
-        WHERE c.id = ? AND c.business_id = ? AND l.archived_at IS NULL`,
-    )
-    .bind(counterId, businessId)
-    .first<{ id: string; location_id: string }>();
-}
-
-/** A counter may only serve lines at its own location. */
-async function serviceIdsAt(
-  db: D1Database,
-  locationId: string,
-  requested: string[],
-): Promise<string[] | null> {
-  const { results } = await db
-    .prepare('SELECT id FROM service WHERE location_id = ?')
-    .bind(locationId)
-    .all<{ id: string }>();
-  const known = new Set(results.map((row) => row.id));
-  return requested.every((id) => known.has(id)) ? requested : null;
 }
 
 export const adminRoutes = new Hono<AppBindings>();

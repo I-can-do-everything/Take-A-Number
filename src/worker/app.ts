@@ -8,6 +8,7 @@ import { attachPrincipal, requireRole } from './middleware/auth';
 import { requireSameOrigin } from './middleware/origin';
 import { securityHeaders } from './middleware/security';
 import { adminRoutes } from './routes/admin';
+import { adminPeopleRoutes } from './routes/admin-people';
 import { authRoutes } from './routes/auth';
 import { displayRoutes } from './routes/display';
 import { queueRoutes } from './routes/queue';
@@ -30,6 +31,7 @@ export function createApp() {
   app.use('/api/*', requireSameOrigin());
   app.use('/api/*', attachPrincipal());
 
+  app.route('/api', adminPeopleRoutes);
   app.route('/api', adminRoutes);
   app.route('/api', authRoutes);
   app.route('/api', displayRoutes);

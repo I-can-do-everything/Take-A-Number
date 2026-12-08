@@ -41,6 +41,40 @@ export interface AdminDetail {
   counters: AdminCounter[];
 }
 
+export type AdminRole = 'owner' | 'manager' | 'agent';
+
+export interface AdminStaff {
+  id: string;
+  name: string;
+  role: AdminRole;
+  disabled: boolean;
+  serviceIds: string[];
+}
+
+export interface AdminStaffService {
+  id: string;
+  name: string;
+  locationName: string;
+}
+
+export interface AdminDisplay {
+  id: string;
+  name: string;
+  pairedAt: number;
+  lastSeenAt: number | null;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  actorId: string | null;
+  actorName: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  metadata: string;
+  createdAt: number;
+}
+
 export interface AdminHours {
   timeZone: string;
   days: { weekday: number; opensAt: number; closesAt: number }[];
@@ -72,6 +106,15 @@ export function AdminNav() {
       </Link>
       <Link to="/admin/hours" activeProps={{ 'aria-current': 'page' }}>
         Hours
+      </Link>
+      <Link to="/admin/staff" activeProps={{ 'aria-current': 'page' }}>
+        Staff
+      </Link>
+      <Link to="/admin/displays" activeProps={{ 'aria-current': 'page' }}>
+        Displays
+      </Link>
+      <Link to="/admin/audit" activeProps={{ 'aria-current': 'page' }}>
+        Audit log
       </Link>
     </nav>
   );

@@ -103,6 +103,24 @@ const adminHoursRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/admin-hours'), 'AdminHours'),
 });
 
+const adminStaffRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/staff',
+  component: lazyRouteComponent(() => import('./routes/admin-staff'), 'AdminStaff'),
+});
+
+const adminDisplaysRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/displays',
+  component: lazyRouteComponent(() => import('./routes/admin-displays'), 'AdminDisplays'),
+});
+
+const adminAuditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/audit',
+  component: lazyRouteComponent(() => import('./routes/admin-audit'), 'AdminAudit'),
+});
+
 /** A customer lands on the join code itself, which is what the poster shows. */
 const joinRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -153,6 +171,9 @@ const routeTree = rootRoute.addChildren([
   adminServicesRoute,
   adminCountersRoute,
   adminHoursRoute,
+  adminStaffRoute,
+  adminDisplaysRoute,
+  adminAuditRoute,
   tokensRoute,
   inviteRoute,
   joinRoute,

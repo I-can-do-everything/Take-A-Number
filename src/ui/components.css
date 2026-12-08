@@ -1004,3 +1004,32 @@
 .admin__hours-row .admin__check {
   min-height: 2.75rem;
 }
+
+.admin__table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  margin-top: var(--space-4);
+  font-size: 0.9375rem;
+}
+
+.admin__table caption {
+  text-align: start;
+  padding-bottom: var(--space-2);
+}
+
+.admin__table th,
+.admin__table td {
+  text-align: start;
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border-bottom: var(--rule-hairline) solid var(--color-rule);
+  vertical-align: top;
+}
+
+.admin__table th {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
