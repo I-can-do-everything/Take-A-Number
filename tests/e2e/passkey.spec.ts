@@ -147,6 +147,36 @@ test('one person can set up the business, sign in, invite someone and recover', 
     await scan(page);
   });
 
+  await test.step('the owner adds a walk-in through the console dialog', async () => {
+    await page.getByRole('button', { name: 'Add a walk-in' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Add a walk-in' });
+    await expect(dialog).toBeVisible();
+    await scan(page);
+
+    await dialog.getByLabel('First name').fill('Rae');
+    await dialog.getByRole('button', { name: 'Add to the line' }).click();
+
+    // The kiosk holds A-002, so this is the next number, and the desk is the
+    // only screen that can hand it over.
+    await expect(dialog.getByText('Added as A-003. Give them this number.')).toBeVisible();
+    await expect(dialog.getByText('A-003', { exact: true })).toBeVisible();
+    await scan(page);
+
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(dialog).toBeHidden();
+
+    // There is no counter here, so the console shows no waiting list; the
+    // ticket is read back from the server instead.
+    const places = (await (await page.request.get('/api/locations')).json()) as {
+      locations: { id: string }[];
+    };
+    const queue = (await (
+      await page.request.get(`/api/q/${places.locations[0]?.id ?? ''}`)
+    ).json()) as { waiting: { number: string; firstName: string | null }[] };
+    expect(queue.waiting.find((row) => row.number === 'A-003')?.firstName).toBe('Rae');
+  });
+
   await test.step('the poster for the door prints the join code', async () => {
     const posterContext = await browser.newContext({ viewport: { width: 900, height: 1200 } });
     const poster = await posterContext.newPage();
