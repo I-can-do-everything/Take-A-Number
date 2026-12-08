@@ -42,6 +42,7 @@ describe('role matrix', () => {
     expect((await get('/api/me')).status).toBe(401);
     expect((await get('/api/staff')).status).toBe(401);
     expect((await get('/api/analytics/summary')).status).toBe(401);
+    expect((await get('/api/admin/locations')).status).toBe(401);
     expect((await post('/api/staff/invite', undefined, { role: 'agent' })).status).toBe(401);
   });
 
@@ -65,6 +66,12 @@ describe('role matrix', () => {
     expect((await get('/api/analytics/summary', businessA.owner.cookie)).status).toBe(200);
     expect((await get('/api/analytics/summary', businessA.manager.cookie)).status).toBe(200);
     expect((await get('/api/analytics/summary', businessA.agent.cookie)).status).toBe(403);
+  });
+
+  it('allows admin configuration for owners and managers only', async () => {
+    expect((await get('/api/admin/locations', businessA.owner.cookie)).status).toBe(200);
+    expect((await get('/api/admin/locations', businessA.manager.cookie)).status).toBe(200);
+    expect((await get('/api/admin/locations', businessA.agent.cookie)).status).toBe(403);
   });
 
   it('allows invites for owners only', async () => {
