@@ -10,6 +10,7 @@ import { securityHeaders } from './middleware/security';
 import { adminRoutes } from './routes/admin';
 import { adminAnalyticsRoutes } from './routes/admin-analytics';
 import { adminDeveloperRoutes } from './routes/admin-developer';
+import { adminOverviewRoutes } from './routes/admin-overview';
 import { adminPeopleRoutes } from './routes/admin-people';
 import { authRoutes } from './routes/auth';
 import { displayRoutes } from './routes/display';
@@ -41,6 +42,7 @@ export function createApp() {
 
   app.route('/api/v1', publicApiRoutes);
   app.route('/api', adminAnalyticsRoutes);
+  app.route('/api', adminOverviewRoutes);
   app.route('/api', adminDeveloperRoutes);
   app.route('/api', adminPeopleRoutes);
   app.route('/api', adminRoutes);

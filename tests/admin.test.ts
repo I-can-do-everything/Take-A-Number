@@ -449,6 +449,32 @@ describe('opening hours', () => {
   });
 });
 
+describe('the overview', () => {
+  it('shows today at a location and what is still missing', async () => {
+    const fixture = await seedLocation('manager');
+    await join(fixture);
+
+    const body = (await (await get('/api/admin/overview', fixture.cookie)).json()) as {
+      locations: {
+        id: string;
+        waiting: number;
+        servedToday: number;
+        openCounters: number;
+        setup: { service: boolean; counter: boolean; hours: boolean };
+      }[];
+    };
+
+    expect(body.locations).toHaveLength(1);
+    expect(body.locations[0]?.waiting).toBe(1);
+    expect(body.locations[0]?.servedToday).toBe(0);
+    expect(body.locations[0]?.openCounters).toBe(1);
+    expect(body.locations[0]?.setup.service).toBe(true);
+    expect(body.locations[0]?.setup.counter).toBe(true);
+    // The fixture has no hours yet, so the checklist says so.
+    expect(body.locations[0]?.setup.hours).toBe(false);
+  });
+});
+
 describe('the audit log', () => {
   it('records every admin change against the person who made it', async () => {
     const fixture = await seedLocation('manager');

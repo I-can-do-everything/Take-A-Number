@@ -95,6 +95,9 @@ export function message(error: unknown): string {
 export function AdminNav() {
   return (
     <nav className="admin__nav" aria-label="Admin">
+      <Link to="/admin/overview" activeProps={{ 'aria-current': 'page' }}>
+        Overview
+      </Link>
       <Link to="/admin/analytics" activeProps={{ 'aria-current': 'page' }}>
         Analytics
       </Link>

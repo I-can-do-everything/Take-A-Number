@@ -75,8 +75,14 @@ const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin',
   beforeLoad: () => {
-    throw redirect({ to: '/admin/locations' });
+    throw redirect({ to: '/admin/overview' });
   },
+});
+
+const adminOverviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/overview',
+  component: lazyRouteComponent(() => import('./routes/admin-overview'), 'AdminOverview'),
 });
 
 const adminAnalyticsRoute = createRoute({
@@ -185,6 +191,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   setupRoute,
   adminRoute,
+  adminOverviewRoute,
   adminAnalyticsRoute,
   adminLocationsRoute,
   adminServicesRoute,
