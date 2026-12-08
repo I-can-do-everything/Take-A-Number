@@ -5,6 +5,7 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router';
+import { PublicBoard } from './routes/board';
 import { Console } from './routes/console';
 import { Display } from './routes/display';
 import { Home } from './routes/home';
@@ -158,6 +159,13 @@ const joinServiceRoute = createRoute({
   component: JoinAtService,
 });
 
+/** The board is a public page, so it is not behind the display token. */
+const publicBoardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/$joinCode/board',
+  component: PublicBoard,
+});
+
 /** A screen on a wall has no navigation and no staff chrome at all. */
 const displayRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -206,6 +214,7 @@ const routeTree = rootRoute.addChildren([
   inviteRoute,
   joinRoute,
   joinServiceRoute,
+  publicBoardRoute,
   kioskRoute,
   posterRoute,
   displayRoute,

@@ -45,6 +45,8 @@ const locationUpdateBody = z.object({
   timeZone: timeZoneSchema,
 });
 
+const publicBoardBody = z.object({ enabled: z.boolean() });
+
 const serviceBody = z.object({
   name: nameSchema,
   // A prefix is read from across a room, so it is one or two letters.
@@ -196,6 +198,7 @@ function mapLocation(row: LocationRow) {
     address: row.address,
     timeZone: row.time_zone,
     joinCode: row.join_code,
+    publicBoard: row.public_board === 1,
   };
 }
 
@@ -220,7 +223,7 @@ adminRoutes.get('/admin/locations', requireRole('owner', 'manager'), async (c) =
   if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
 
   const { results } = await c.env.DB.prepare(
-    `SELECT l.id, l.name, l.address, l.time_zone, l.join_code,
+    `SELECT l.id, l.name, l.address, l.time_zone, l.join_code, l.public_board,
             (SELECT COUNT(*) FROM service s WHERE s.location_id = l.id) AS services,
             (SELECT COUNT(*) FROM counter c WHERE c.location_id = l.id) AS counters
        FROM location l
@@ -441,6 +444,46 @@ adminRoutes.post(
     });
 
     return c.json({ joinCode });
+  },
+);
+
+/** The public board is off by default, and this is the only switch for it. */
+adminRoutes.post(
+  '/admin/locations/:locationId/public-board',
+  requireRole('owner', 'manager'),
+  async (c) => {
+    const principal = c.get('principal');
+    if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
+
+    const { success } = await c.env.WRITE_LIMIT.limit({ key: principal.staffId });
+    if (!success) return c.json({ error: 'That was a lot of actions. Wait a minute.' }, 429);
+
+    const parsed = publicBoardBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Say whether the board is public.' }, 400);
+    }
+
+    const location = await locationInBusiness(
+      c.env.DB,
+      principal.businessId,
+      c.req.param('locationId'),
+    );
+    if (!location) return c.json({ error: 'No such location.' }, 404);
+
+    await c.env.DB.prepare('UPDATE location SET public_board = ? WHERE id = ? AND business_id = ?')
+      .bind(parsed.data.enabled ? 1 : 0, location.id, principal.businessId)
+      .run();
+
+    await recordAudit(c.env.DB, {
+      businessId: principal.businessId,
+      actorStaffId: principal.staffId,
+      action: 'location.public_board_updated',
+      targetType: 'location',
+      targetId: location.id,
+      metadata: { enabled: parsed.data.enabled },
+    });
+
+    return c.json({ ok: true });
   },
 );
 

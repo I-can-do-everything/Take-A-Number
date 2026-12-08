@@ -8,6 +8,8 @@ export interface AdminLocation {
   address: string | null;
   timeZone: string;
   joinCode: string;
+  /** Whether `/{joinCode}/board` is open to anyone. */
+  publicBoard: boolean;
 }
 
 export interface AdminLocationSummary extends AdminLocation {

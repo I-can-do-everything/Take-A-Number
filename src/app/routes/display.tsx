@@ -4,7 +4,8 @@ import type { BoardView } from '../../worker/queue/view';
 import { ApiError, post } from '../api';
 import { chime, speak, spokenNumber } from '../sound';
 
-interface BoardBody {
+/** The shape the display poll and the public board both read. */
+export interface BoardBody {
   business: { name: string };
   location: { name: string; joinCode: string };
   board: BoardView;
@@ -22,7 +23,7 @@ function clock(at: number): string {
  * number is set left to right even in a right-to-left layout, because a ticket
  * number is a sign, not a sentence.
  */
-function BoardScreen({
+export function BoardScreen({
   body,
   now,
   connected,

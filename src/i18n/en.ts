@@ -88,6 +88,10 @@ export const en = {
   'display.pairSubmit': 'Pair',
   'display.pairCancel': 'Back to the board',
   'display.pairFailed': 'That code did not work. Ask for a new one.',
+
+  'board.loading': 'Connecting to the board',
+  'board.offTitle': 'This board is not public',
+  'board.offLede': 'Ask the desk for the numbers, or use the code on the poster to join the line.',
 } as const;
 
 export type MessageKey = keyof typeof en;

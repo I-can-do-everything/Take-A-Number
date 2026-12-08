@@ -7,6 +7,8 @@ export interface LoadedLocation {
   businessId: string;
   name: string;
   joinCode: string;
+  /** Whether anyone may open the board at `/{joinCode}/board`. */
+  publicBoard: boolean;
   config: LocationConfig;
 }
 
@@ -63,7 +65,7 @@ export async function loadLocationConfig(
 ): Promise<LoadedLocation | null> {
   const location = await db
     .prepare(
-      `SELECT id, business_id, name, time_zone, join_code
+      `SELECT id, business_id, name, time_zone, join_code, public_board
          FROM location
         WHERE id = ? AND archived_at IS NULL`,
     )
@@ -74,6 +76,7 @@ export async function loadLocationConfig(
       name: string;
       time_zone: string;
       join_code: string;
+      public_board: number;
     }>();
 
   if (!location) return null;
@@ -124,6 +127,7 @@ export async function loadLocationConfig(
     businessId: location.business_id,
     name: location.name,
     joinCode: location.join_code,
+    publicBoard: location.public_board === 1,
     config: {
       locationId: location.id,
       timeZone: location.time_zone,

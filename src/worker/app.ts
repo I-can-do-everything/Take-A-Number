@@ -15,6 +15,7 @@ import { adminPeopleRoutes } from './routes/admin-people';
 import { authRoutes } from './routes/auth';
 import { displayRoutes } from './routes/display';
 import { publicApiRoutes } from './routes/public-api';
+import { publicBoardRoutes } from './routes/public-board';
 import { queueRoutes } from './routes/queue';
 import { setupRoutes } from './routes/setup';
 import { ticketRoutes } from './routes/ticket';
@@ -46,6 +47,7 @@ export function createApp() {
   app.route('/api', adminDeveloperRoutes);
   app.route('/api', adminPeopleRoutes);
   app.route('/api', adminRoutes);
+  app.route('/api', publicBoardRoutes);
   app.route('/api', authRoutes);
   app.route('/api', displayRoutes);
   app.route('/api', queueRoutes);

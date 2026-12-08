@@ -46,6 +46,26 @@ function LocationEditor({
     }
   }
 
+  async function toggleBoard(): Promise<void> {
+    setBusy(true);
+    setNotice(null);
+    setFailure(null);
+    try {
+      const enabled = !location.publicBoard;
+      await post(`/api/admin/locations/${location.id}/public-board`, { enabled });
+      setNotice(
+        enabled
+          ? `The board is public. Anyone with ${location.joinCode}/board can see the numbers.`
+          : 'The board is off. Only staff and paired displays see the numbers.',
+      );
+      onSaved();
+    } catch (error) {
+      setFailure(message(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function regenerate(): Promise<void> {
     setBusy(true);
     setNotice(null);
@@ -129,6 +149,29 @@ function LocationEditor({
           </button>
         </div>
       </form>
+
+      <div className="admin__actions">
+        <button
+          type="button"
+          className="button button--quiet"
+          onClick={() => void toggleBoard()}
+          disabled={busy}
+        >
+          {location.publicBoard ? 'Turn off the public board' : 'Turn on the public board'}
+        </button>
+        {location.publicBoard ? (
+          <a
+            className="link-quiet"
+            href={`/${location.joinCode}/board`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open the board
+          </a>
+        ) : (
+          <span className="hint">Off by default. It shows numbers, never names or waits.</span>
+        )}
+      </div>
 
       {notice ? <AdminNotice text={notice} /> : null}
       {failure ? <AdminFailure text={failure} /> : null}
@@ -236,7 +279,7 @@ export function AdminLocations() {
   return (
     <AdminShell
       title="Locations"
-      lede="Each location has its own join code and its own line. Regenerating a code stops the old poster from working."
+      lede="Each location has its own join code and its own line. Regenerating a code stops the old poster from working. A public board shows the numbers to anyone with the link until it is turned off."
     >
       {failure ? <AdminFailure text={failure} /> : null}
 

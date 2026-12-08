@@ -9,6 +9,7 @@ export interface LocationRow {
   address: string | null;
   time_zone: string;
   join_code: string;
+  public_board: number;
 }
 
 export async function locationInBusiness(
@@ -18,7 +19,7 @@ export async function locationInBusiness(
 ): Promise<LocationRow | null> {
   return db
     .prepare(
-      `SELECT id, name, address, time_zone, join_code
+      `SELECT id, name, address, time_zone, join_code, public_board
          FROM location
         WHERE id = ? AND business_id = ? AND archived_at IS NULL`,
     )
