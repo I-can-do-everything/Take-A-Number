@@ -789,3 +789,45 @@
     border: 0;
   }
 }
+
+/* The walk-in dialog: the desk issues a number for someone with no phone. */
+.console__dialog {
+  width: min(28rem, calc(100vw - 2 * var(--space-4)));
+  border: var(--rule-strong) solid var(--color-rule-strong);
+  border-radius: var(--radius-none);
+  background: var(--color-panel);
+  color: var(--color-ink);
+  padding: var(--space-4);
+}
+
+.console__dialog::backdrop {
+  background: rgb(18 22 26 / 55%);
+}
+
+.console__dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.console__dialog-title {
+  font-size: var(--text-lede);
+  font-weight: 700;
+  margin: 0;
+}
+
+.console__dialog-number {
+  font-family: var(--font-mono);
+  font-size: var(--text-title);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  margin: 0;
+}
+
+.console__dialog-actions {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}

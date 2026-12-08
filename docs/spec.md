@@ -217,6 +217,7 @@ Every transition names who may trigger it and what each of the three views shows
 | 12 | — | `pause` | — | manager, owner | — | a paused band appears, joins are refused | the join page says the line is paused | "This line is paused" |
 | 13 | — | `resume` | — | manager, owner | — | the band clears | the join page works again | the board returns |
 | 14 | — | `openCounter` / `closeCounter` | — | manager, owner, agent at its own counter | closing is refused while a ticket is `called` or `serving` at that counter | the counter selector updates | unchanged | the counter column disappears |
+| 15 | — | `walkIn` | `waiting` | agent, manager | the same guards as `join` except that a closed location is allowed; the line must be one the person works | the row appears at the bottom of the waiting list and the dialog reads "Added as B-013. Give them this number." | not applicable: no device holds this ticket | unchanged until the number is called |
 
 A command that fails its guard changes nothing and returns a reason the console can show. Every applied command increments the object's sequence number and broadcasts one message to every socket.
 

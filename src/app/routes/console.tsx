@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import type { QueueView } from '../../worker/queue/view';
 import { ApiError, getJson, post } from '../api';
 
@@ -51,6 +51,11 @@ export function Console() {
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [pairing, setPairing] = useState(false);
   const [role, setRole] = useState<string | null>(null);
+  const [walkInName, setWalkInName] = useState('');
+  const [walkInServiceId, setWalkInServiceId] = useState('');
+  const [walkInError, setWalkInError] = useState<string | null>(null);
+  const [addedNumber, setAddedNumber] = useState<string | null>(null);
+  const walkInDialog = useRef<HTMLDialogElement>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -194,6 +199,7 @@ export function Console() {
   const moves = (view?.services ?? []).filter(
     (row) => row.id !== current?.serviceId && row.active && !row.paused,
   );
+  const walkInLines = (view?.services ?? []).filter((row) => row.active && !row.paused);
 
   async function act(request: () => Promise<QueueReply>): Promise<void> {
     setBusy(true);
@@ -256,6 +262,38 @@ export function Console() {
     void send({ type: next ? 'openCounter' : 'closeCounter', counterId });
   };
 
+  // A walk-in has no phone to join with, so the desk issues the number here.
+  const openWalkIn = () => {
+    const first = service ?? view?.services.find((row) => row.active && !row.paused) ?? null;
+    setWalkInName('');
+    setWalkInServiceId(first?.id ?? '');
+    setWalkInError(null);
+    setAddedNumber(null);
+    walkInDialog.current?.showModal();
+  };
+
+  const addWalkIn = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    const name = walkInName.trim();
+    if (!location || name === '' || walkInServiceId === '') return;
+
+    setBusy(true);
+    setWalkInError(null);
+    try {
+      const reply = await post<{ queue?: QueueView; added?: { number: string } | null }>(
+        `/api/q/${location.id}/command`,
+        { type: 'walkIn', serviceId: walkInServiceId, firstName: name },
+      );
+      if (reply.queue) setView(reply.queue);
+      if (reply.added) setAddedNumber(reply.added.number);
+      setWalkInName('');
+    } catch (error) {
+      setWalkInError(message(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Pairing lives here until the admin area exists: a manager at the console is
   // standing next to the screen that needs the code.
   const pairDisplay = async (): Promise<void> => {
@@ -291,6 +329,8 @@ export function Console() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      // A dialog owns the keyboard while it is open, and Escape closes it.
+      if (walkInDialog.current?.open) return;
 
       const target = event.target as HTMLElement | null;
       if (
@@ -418,8 +458,16 @@ export function Console() {
         </div>
       </header>
 
-      {mayPause || counter ? (
+      {mayPause || counter || walkInLines.length > 0 ? (
         <div className="console__manage">
+          <button
+            type="button"
+            className="button"
+            onClick={openWalkIn}
+            disabled={busy || walkInLines.length === 0}
+          >
+            Add a walk-in
+          </button>
           {mayPause && pauseTarget && !pauseTarget.paused ? (
             <button
               type="button"
@@ -442,6 +490,93 @@ export function Console() {
           ) : null}
         </div>
       ) : null}
+
+      <dialog
+        ref={walkInDialog}
+        className="console__dialog"
+        aria-labelledby="walk-in-title"
+        onClose={() => {
+          setWalkInName('');
+          setWalkInError(null);
+          setAddedNumber(null);
+        }}
+      >
+        <form className="console__dialog-form" onSubmit={(event) => void addWalkIn(event)}>
+          <h2 className="console__dialog-title" id="walk-in-title">
+            Add a walk-in
+          </h2>
+
+          {addedNumber ? (
+            <>
+              <p className="console__dialog-number">{addedNumber}</p>
+              <p>{`Added as ${addedNumber}. Give them this number.`}</p>
+              <div className="console__dialog-actions">
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() => walkInDialog.current?.close()}
+                >
+                  Close
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="field">
+                <label htmlFor="walk-in-name">First name</label>
+                <input
+                  id="walk-in-name"
+                  name="firstName"
+                  value={walkInName}
+                  maxLength={40}
+                  autoComplete="off"
+                  required
+                  autoFocus
+                  onChange={(event) => setWalkInName(event.target.value)}
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="walk-in-service">Line</label>
+                <select
+                  id="walk-in-service"
+                  value={walkInServiceId}
+                  onChange={(event) => setWalkInServiceId(event.target.value)}
+                >
+                  {walkInLines.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {walkInError ? (
+                <p className="notice notice--stop" role="alert">
+                  {walkInError}
+                </p>
+              ) : null}
+
+              <div className="console__dialog-actions">
+                <button
+                  type="submit"
+                  className="button button--primary"
+                  disabled={busy || walkInName.trim() === '' || walkInServiceId === ''}
+                >
+                  Add to the line
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  onClick={() => walkInDialog.current?.close()}
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          )}
+        </form>
+      </dialog>
 
       {!connected ? (
         <p className="notice console__band" role="status">

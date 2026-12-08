@@ -215,6 +215,9 @@ export class LocationQueue implements DurableObject {
           if (body.command.type === 'openCounter' || body.command.type === 'closeCounter') {
             touched = this.state.counters[body.command.counterId]?.serviceIds ?? [];
           }
+          if (body.command.type === 'walkIn') {
+            touched = [body.command.serviceId];
+          }
 
           if (!touched.some((serviceId) => body.scope?.includes(serviceId) === true)) {
             return Response.json(
@@ -623,6 +626,17 @@ function toEngineCommand(
       return { type: 'openCounter', at, actor, counterId: command.counterId };
     case 'closeCounter':
       return { type: 'closeCounter', at, actor, counterId: command.counterId };
+    case 'walkIn':
+      return {
+        type: 'join',
+        at,
+        actor,
+        ticketId: crypto.randomUUID(),
+        serviceId: command.serviceId,
+        deviceId: null,
+        firstName: command.firstName,
+        source: 'walkin',
+      };
     case 'serve':
       return {
         type: 'serve',

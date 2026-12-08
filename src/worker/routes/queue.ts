@@ -31,6 +31,11 @@ const commandBody = z.discriminatedUnion('type', [
   z.object({ type: z.literal('resume'), serviceId: idSchema }),
   z.object({ type: z.literal('openCounter'), counterId: idSchema }),
   z.object({ type: z.literal('closeCounter'), counterId: idSchema }),
+  z.object({
+    type: z.literal('walkIn'),
+    serviceId: idSchema,
+    firstName: z.string().trim().min(1).max(40),
+  }),
 ]);
 
 const joinBody = z.object({
@@ -271,7 +276,19 @@ queueRoutes.post('/q/:locationId/command', requireRole('owner', 'manager', 'agen
       .run();
   }
 
-  return c.json({ ok: true, seq: reply.seq, queue: view });
+  // A walk-in has no phone, so the number has to come back to the desk, the
+  // only place that can hand it over.
+  const added =
+    parsed.data.type === 'walkIn' && reply.ticketId
+      ? (reply.view.tickets.find((ticket) => ticket.id === reply.ticketId) ?? null)
+      : null;
+
+  return c.json({
+    ok: true,
+    seq: reply.seq,
+    queue: view,
+    added: added ? { id: added.id, number: added.number } : null,
+  });
 });
 
 /**

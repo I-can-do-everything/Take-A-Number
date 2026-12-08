@@ -289,6 +289,66 @@ describe('desk commands', () => {
     );
   });
 
+  it('adds a walk-in at the back of the line and returns the number', async () => {
+    const fixture = await seedLocation('agent');
+    const joined = (await (await join(fixture)).json()) as JoinReply;
+
+    const response = await command(fixture, {
+      type: 'walkIn',
+      serviceId: fixture.serviceId,
+      firstName: 'Sam',
+    });
+    expect(response.status).toBe(200);
+
+    const body = (await response.json()) as CommandReply & {
+      added: { id: string; number: string } | null;
+    };
+    expect(body.added?.number).toBe('A-002');
+    expect(body.queue.waiting.map((row) => row.number)).toEqual([joined.ticket.number, 'A-002']);
+    expect(body.queue.waiting[1]?.position).toBe(2);
+  });
+
+  it('refuses a walk-in on a paused line', async () => {
+    const fixture = await seedLocation('manager');
+    await command(fixture, { type: 'pause', serviceId: fixture.serviceId });
+
+    const response = await command(fixture, {
+      type: 'walkIn',
+      serviceId: fixture.serviceId,
+      firstName: 'Sam',
+    });
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { error: string }).error).toBe(
+      'This line is paused. Ask the desk.',
+    );
+  });
+
+  it('refuses an agent a walk-in on a line they do not work', async () => {
+    const fixture = await seedLocation('agent');
+    const consult = await addService(fixture);
+
+    const response = await command(fixture, {
+      type: 'walkIn',
+      serviceId: consult.serviceId,
+      firstName: 'Sam',
+    });
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { error: string }).error).toBe(
+      'Your role cannot work this line.',
+    );
+  });
+
+  it('needs a name to add a walk-in', async () => {
+    const fixture = await seedLocation('agent');
+
+    const response = await command(fixture, {
+      type: 'walkIn',
+      serviceId: fixture.serviceId,
+      firstName: '   ',
+    });
+    expect(response.status).toBe(400);
+  });
+
   it('refuses a command body that names an action we do not have', async () => {
     const fixture = await seedLocation('agent');
     const joined = (await (await join(fixture)).json()) as JoinReply;
