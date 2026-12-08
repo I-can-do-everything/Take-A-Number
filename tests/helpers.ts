@@ -86,11 +86,13 @@ export async function seedBusiness(
     .bind(staffId, businessId, `${name} ${role}`, role, Date.now())
     .run();
 
-  // A second staff member, so a list route has something to leak if tenancy is wrong.
+  // A second staff member, so a list route has something to leak if tenancy is
+  // wrong. Their row is a millisecond later, because two rows made in the same
+  // millisecond come back from an ORDER BY created_at in either order.
   await env.DB.prepare(
     `INSERT INTO staff (id, business_id, name, role, credential_version, created_at) VALUES (?, ?, ?, 'agent', 0, ?)`,
   )
-    .bind(crypto.randomUUID(), businessId, `${name} second`, Date.now())
+    .bind(crypto.randomUUID(), businessId, `${name} second`, Date.now() + 1)
     .run();
 
   const token = `token-${businessId}-${role}`;
