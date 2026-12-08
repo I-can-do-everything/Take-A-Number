@@ -14,7 +14,7 @@ import {
 interface View {
   seq: number;
   now: number;
-  services: { id: string; name: string; waiting: number }[];
+  services: { id: string; name: string; waiting: number; paused: boolean }[];
   counters: {
     id: string;
     open: boolean;
@@ -211,6 +211,82 @@ describe('desk commands', () => {
       stranger.cookie,
     );
     expect(response.status).toBe(404);
+  });
+
+  it('pauses and resumes a line, and a paused line refuses joins', async () => {
+    const fixture = await seedLocation('manager');
+
+    const paused = await command(fixture, { type: 'pause', serviceId: fixture.serviceId });
+    expect(paused.status).toBe(200);
+    expect(((await paused.json()) as CommandReply).queue.services[0]?.paused).toBe(true);
+
+    const refused = await join(fixture);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({ error: 'This line is paused. Ask the desk.' });
+
+    const resumed = await command(fixture, { type: 'resume', serviceId: fixture.serviceId });
+    expect(resumed.status).toBe(200);
+    expect(((await resumed.json()) as CommandReply).queue.services[0]?.paused).toBe(false);
+    expect((await join(fixture)).status).toBe(201);
+  });
+
+  it('refuses an agent the pause and keeps it off their own line', async () => {
+    const fixture = await seedLocation('agent');
+
+    const response = await command(fixture, { type: 'pause', serviceId: fixture.serviceId });
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { error: string }).error).toBe(
+      'Your role cannot pause or resume a line.',
+    );
+  });
+
+  it('closes a counter only when it is free, and keeps that in the database', async () => {
+    const fixture = await seedLocation('agent');
+    const joined = (await (await join(fixture)).json()) as JoinReply;
+    await callNext(fixture);
+
+    const busy = await command(fixture, {
+      type: 'closeCounter',
+      counterId: fixture.counterId,
+    });
+    expect(busy.status).toBe(409);
+    expect(((await busy.json()) as { error: string }).error).toBe(
+      `Finish or transfer ${joined.ticket.number} first.`,
+    );
+
+    await command(fixture, { type: 'noShow', ticketId: joined.ticket.id });
+
+    const closed = await command(fixture, {
+      type: 'closeCounter',
+      counterId: fixture.counterId,
+    });
+    expect(closed.status).toBe(200);
+    expect(((await closed.json()) as CommandReply).queue.counters[0]?.open).toBe(false);
+
+    // A counter is configuration, so the next read comes back closed too.
+    const view = (await (await consoleView(fixture)).json()) as View;
+    expect(view.counters[0]?.open).toBe(false);
+
+    const reopened = await command(fixture, {
+      type: 'openCounter',
+      counterId: fixture.counterId,
+    });
+    expect(reopened.status).toBe(200);
+    expect(((await reopened.json()) as CommandReply).queue.counters[0]?.open).toBe(true);
+  });
+
+  it('refuses an agent a counter that serves another line', async () => {
+    const fixture = await seedLocation('agent');
+    const consult = await addService(fixture);
+
+    const response = await command(fixture, {
+      type: 'closeCounter',
+      counterId: consult.counterId,
+    });
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { error: string }).error).toBe(
+      'Your role cannot work this line.',
+    );
   });
 
   it('refuses a command body that names an action we do not have', async () => {

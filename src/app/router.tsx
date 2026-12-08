@@ -4,6 +4,7 @@ import { Display } from './routes/display';
 import { Home } from './routes/home';
 import { Invite } from './routes/invite';
 import { Join, JoinAtService, Kiosk } from './routes/join';
+import { Poster } from './routes/poster';
 import { Setup } from './routes/setup';
 import { SignIn } from './routes/sign-in';
 import { Ticket } from './routes/ticket';
@@ -90,6 +91,13 @@ const kioskRoute = createRoute({
   component: Kiosk,
 });
 
+/** The sheet on the door is its own page, so a browser can print it alone. */
+const posterRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/poster/$joinCode',
+  component: Poster,
+});
+
 const ticketRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/ticket',
@@ -106,6 +114,7 @@ const routeTree = rootRoute.addChildren([
   joinRoute,
   joinServiceRoute,
   kioskRoute,
+  posterRoute,
   displayRoute,
   ticketRoute,
 ]);

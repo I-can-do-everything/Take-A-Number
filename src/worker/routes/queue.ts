@@ -27,6 +27,10 @@ const commandBody = z.discriminatedUnion('type', [
   z.object({ type: z.literal('finish'), ticketId: idSchema }),
   z.object({ type: z.literal('remove'), ticketId: idSchema }),
   z.object({ type: z.literal('transfer'), ticketId: idSchema, targetServiceId: idSchema }),
+  z.object({ type: z.literal('pause'), serviceId: idSchema }),
+  z.object({ type: z.literal('resume'), serviceId: idSchema }),
+  z.object({ type: z.literal('openCounter'), counterId: idSchema }),
+  z.object({ type: z.literal('closeCounter'), counterId: idSchema }),
 ]);
 
 const joinBody = z.object({
@@ -257,6 +261,15 @@ queueRoutes.post('/q/:locationId/command', requireRole('owner', 'manager', 'agen
   const view = staffView(reply.view, scopeSet(scope));
   const rejected = refusal(reply, view);
   if (rejected) return c.json(rejected.body, rejected.status);
+
+  // Whether a counter is open is configuration, not live queue state: D1 is
+  // where it lives, and the object is told after it has accepted the change so
+  // a refused close leaves nothing behind.
+  if (parsed.data.type === 'openCounter' || parsed.data.type === 'closeCounter') {
+    await c.env.DB.prepare('UPDATE counter SET open = ? WHERE id = ? AND location_id = ?')
+      .bind(parsed.data.type === 'openCounter' ? 1 : 0, parsed.data.counterId, locationId)
+      .run();
+  }
 
   return c.json({ ok: true, seq: reply.seq, queue: view });
 });

@@ -137,6 +137,33 @@ test('one person can set up the business, sign in, invite someone and recover', 
     await expect(page.getByText('No counter is set up for this location.')).toBeVisible();
   });
 
+  await test.step('the owner pauses and resumes the line', async () => {
+    await page.getByRole('button', { name: 'Pause the line' }).click();
+    await expect(page.getByText('Haircut is paused.')).toBeVisible();
+
+    // The band is the only way back, so a paused console always shows it.
+    await page.getByRole('button', { name: 'Resume', exact: true }).click();
+    await expect(page.getByText('Haircut is paused.')).toBeHidden();
+    await scan(page);
+  });
+
+  await test.step('the poster for the door prints the join code', async () => {
+    const posterContext = await browser.newContext({ viewport: { width: 900, height: 1200 } });
+    const poster = await posterContext.newPage();
+    await poster.goto(`/poster/${joinCode}`);
+
+    await expect(poster.getByRole('heading', { name: 'Barrow Street' })).toBeVisible();
+    await expect(poster.locator('.poster__code')).toHaveText(joinCode);
+    await scan(poster);
+
+    // On paper the page is the sheet: the site's navigation and the button go.
+    await poster.emulateMedia({ media: 'print' });
+    await expect(poster.getByRole('navigation', { name: 'Main' })).toBeHidden();
+    await expect(poster.getByRole('button', { name: 'Print' })).toBeHidden();
+
+    await posterContext.close();
+  });
+
   await test.step('a wall display is paired and reads the board alone', async () => {
     await page.getByRole('button', { name: 'Pair a display' }).click();
     const code = (await page.locator('.console__pair strong').textContent()) ?? '';

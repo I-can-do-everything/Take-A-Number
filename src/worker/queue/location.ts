@@ -21,6 +21,7 @@ import {
   type QueueSnapshot,
   queueRequestSchema,
   type SocketScope,
+  type StaffCommand,
   socketScopeSchema,
 } from './protocol';
 import { boardView, type CustomerView, customerView, staffView } from './view';
@@ -195,23 +196,34 @@ export class LocationQueue implements DurableObject {
       }
 
       case 'command': {
-        const ticket = this.state.tickets.find((row) => row.id === body.command.ticketId);
-        if (!ticket) {
+        const named = 'ticketId' in body.command ? body.command.ticketId : null;
+        const ticket = named === null ? null : this.state.tickets.find((row) => row.id === named);
+        if (named !== null && !ticket) {
           return Response.json(
             this.failure({ code: 'not_found', reason: 'That ticket does not exist.' }, now),
           );
         }
 
         // A ticket can be named by an agent who does not work its line, so the
-        // scope is checked here, against the state, not in the Worker.
-        if (
-          body.actor === 'agent' &&
-          body.scope !== null &&
-          !body.scope.includes(ticket.serviceId)
-        ) {
-          return Response.json(
-            this.failure({ code: 'not_allowed', reason: 'Your role cannot work this line.' }, now),
-          );
+        // scope is checked here, against the state, not in the Worker. A line
+        // or counter command names no ticket, so its own services are checked.
+        if (body.actor === 'agent' && body.scope !== null) {
+          let touched: string[] = ticket ? [ticket.serviceId] : [];
+          if (body.command.type === 'pause' || body.command.type === 'resume') {
+            touched = [body.command.serviceId];
+          }
+          if (body.command.type === 'openCounter' || body.command.type === 'closeCounter') {
+            touched = this.state.counters[body.command.counterId]?.serviceIds ?? [];
+          }
+
+          if (!touched.some((serviceId) => body.scope?.includes(serviceId) === true)) {
+            return Response.json(
+              this.failure(
+                { code: 'not_allowed', reason: 'Your role cannot work this line.' },
+                now,
+              ),
+            );
+          }
         }
 
         const command = toEngineCommand(body.command, body.actor, now);
@@ -598,16 +610,19 @@ export class LocationQueue implements DurableObject {
 }
 
 function toEngineCommand(
-  command: {
-    type: 'serve' | 'recall' | 'noShow' | 'finish' | 'remove' | 'transfer';
-    ticketId: string;
-    counterId?: string;
-    targetServiceId?: string;
-  },
+  command: StaffCommand,
   actor: 'agent' | 'manager' | 'owner',
   at: number,
 ): Command {
   switch (command.type) {
+    case 'pause':
+      return { type: 'pause', at, actor, serviceId: command.serviceId };
+    case 'resume':
+      return { type: 'resume', at, actor, serviceId: command.serviceId };
+    case 'openCounter':
+      return { type: 'openCounter', at, actor, counterId: command.counterId };
+    case 'closeCounter':
+      return { type: 'closeCounter', at, actor, counterId: command.counterId };
     case 'serve':
       return {
         type: 'serve',

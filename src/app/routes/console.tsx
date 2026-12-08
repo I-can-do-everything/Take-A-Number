@@ -50,6 +50,7 @@ export function Console() {
   const [moveTo, setMoveTo] = useState('');
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [pairing, setPairing] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -66,6 +67,20 @@ export function Console() {
         if (live) setDenied(message(error));
       });
 
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Only a manager or an owner may pause a line, so the control is hidden from
+  // an agent rather than offered and refused.
+  useEffect(() => {
+    let live = true;
+    getJson<{ role: string }>('/api/me')
+      .then((body) => {
+        if (live) setRole(body.role);
+      })
+      .catch(() => undefined);
     return () => {
       live = false;
     };
@@ -171,7 +186,10 @@ export function Console() {
   const nextRow = service
     ? (view?.waiting.find((row) => row.serviceId === service.id) ?? null)
     : null;
-  const paused = view?.services.find((row) => row.paused) ?? null;
+  const paused = (view?.services ?? []).filter((row) => row.paused);
+  // Pausing needs no counter, so the first line stands in when none is chosen.
+  const pauseTarget = service ?? view?.services[0] ?? null;
+  const mayPause = role !== null && role !== 'agent';
   const canCall = Boolean(counter?.open && service) && !busy;
   const moves = (view?.services ?? []).filter(
     (row) => row.id !== current?.serviceId && row.active && !row.paused,
@@ -228,6 +246,14 @@ export function Console() {
   const transfer = (targetServiceId: string) => {
     if (!current || targetServiceId === '') return;
     void send({ type: 'transfer', ticketId: current.id, targetServiceId });
+  };
+
+  const setLinePaused = (serviceId: string, next: boolean) => {
+    void send({ type: next ? 'pause' : 'resume', serviceId });
+  };
+
+  const setOpen = (counterId: string, next: boolean) => {
+    void send({ type: next ? 'openCounter' : 'closeCounter', counterId });
   };
 
   // Pairing lives here until the admin area exists: a manager at the console is
@@ -376,6 +402,14 @@ export function Console() {
           >
             Pair a display
           </button>
+          <a
+            className="button"
+            href={`/poster/${encodeURIComponent(location.joinCode)}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Print the poster
+          </a>
           {pairCode ? (
             <p className="console__hint">
               Code <strong>{pairCode}</strong>. Enter it on the display within two minutes.
@@ -384,13 +418,52 @@ export function Console() {
         </div>
       </header>
 
+      {mayPause || counter ? (
+        <div className="console__manage">
+          {mayPause && pauseTarget && !pauseTarget.paused ? (
+            <button
+              type="button"
+              className="button button--quiet"
+              onClick={() => setLinePaused(pauseTarget.id, true)}
+              disabled={busy}
+            >
+              Pause the line
+            </button>
+          ) : null}
+          {counter ? (
+            <button
+              type="button"
+              className="button button--quiet"
+              onClick={() => setOpen(counter.id, !counter.open)}
+              disabled={busy}
+            >
+              {counter.open ? `Close ${counter.name}` : `Open ${counter.name}`}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {!connected ? (
         <p className="notice console__band" role="status">
           Reconnecting. Actions are paused.
         </p>
       ) : null}
 
-      {paused ? <p className="notice console__band">This line is paused.</p> : null}
+      {paused.map((row) => (
+        <p key={row.id} className="notice console__band">
+          {row.name} is paused.{' '}
+          {mayPause ? (
+            <button
+              type="button"
+              className="button button--quiet"
+              onClick={() => setLinePaused(row.id, false)}
+              disabled={busy}
+            >
+              Resume
+            </button>
+          ) : null}
+        </p>
+      ))}
 
       {view.counters.length === 0 ? (
         <p className="console__empty">No counter is set up for this location.</p>

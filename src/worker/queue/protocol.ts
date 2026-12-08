@@ -59,6 +59,10 @@ export const staffCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('finish'), ticketId: idSchema }),
   z.object({ type: z.literal('remove'), ticketId: idSchema }),
   z.object({ type: z.literal('transfer'), ticketId: idSchema, targetServiceId: idSchema }),
+  z.object({ type: z.literal('pause'), serviceId: idSchema }),
+  z.object({ type: z.literal('resume'), serviceId: idSchema }),
+  z.object({ type: z.literal('openCounter'), counterId: idSchema }),
+  z.object({ type: z.literal('closeCounter'), counterId: idSchema }),
 ]);
 
 export type StaffCommand = z.infer<typeof staffCommandSchema>;

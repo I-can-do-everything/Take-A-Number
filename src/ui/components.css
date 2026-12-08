@@ -696,3 +696,96 @@
     gap: var(--space-1);
   }
 }
+
+/* Pausing, counters and the poster: the desk's own controls, kept below the bar. */
+.console__manage {
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+}
+
+.console__band .button {
+  margin-inline-start: var(--space-2);
+}
+
+.poster {
+  padding: var(--space-6) 0;
+}
+
+.poster__sheet {
+  max-width: 42rem;
+  padding: var(--space-6);
+  border: var(--rule-strong) solid var(--color-rule-strong);
+  background: var(--color-panel);
+}
+
+.poster__brand {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.poster__place {
+  font-size: var(--text-title);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  margin-block: var(--space-2) var(--space-3);
+}
+
+.poster__lede {
+  max-width: 46ch;
+  color: var(--color-ink-soft);
+}
+
+.poster__code {
+  font-family: var(--font-mono);
+  font-size: var(--text-display);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  margin-block: var(--space-4) var(--space-2);
+  overflow-wrap: anywhere;
+  text-transform: lowercase;
+}
+
+.poster__hint,
+.poster__missing {
+  color: var(--color-ink-soft);
+}
+
+.poster__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-top: var(--space-4);
+}
+
+/* Paper is light, so the sheet keeps the light values whatever the screen shows. */
+@media print {
+  .band,
+  .footer,
+  .skip-link,
+  .poster__actions {
+    display: none;
+  }
+
+  .poster {
+    padding: 0;
+  }
+
+  .poster__sheet {
+    --color-panel: #ffffff;
+    --color-ink: #12161a;
+    --color-ink-soft: #4d5459;
+    --color-rule-strong: #12161a;
+
+    max-width: none;
+    padding: 0;
+    border: 0;
+  }
+}
