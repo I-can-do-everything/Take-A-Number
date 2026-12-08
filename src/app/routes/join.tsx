@@ -15,6 +15,8 @@ interface ServiceRow {
 interface JoinInfo {
   location: { name: string; joinCode: string };
   locationOpen: boolean;
+  /** The next opening window, as "9:00 on Monday", when the door is shut. */
+  closedUntil: string | null;
   services: ServiceRow[];
 }
 
@@ -209,7 +211,11 @@ function JoinScreen({
       <Frame>
         <p className="label">{info.location.name}</p>
         <h1 className="join__title">{t('join.closedTitle')}</h1>
-        <p className="join__lede">{t('join.closedLede')}</p>
+        <p className="join__lede">
+          {info.closedUntil === null
+            ? t('join.closedLede')
+            : t('join.closedAt', { when: info.closedUntil })}
+        </p>
       </Frame>
     );
   }

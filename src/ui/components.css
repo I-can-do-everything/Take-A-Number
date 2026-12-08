@@ -982,3 +982,25 @@
   color: var(--color-ink-soft);
   padding: var(--space-4) 0;
 }
+
+/* One day or one exception: the controls stay on a line until the line runs out. */
+.admin__hours-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: var(--rule-hairline) solid var(--color-rule);
+}
+
+.admin__hours-row .field {
+  margin-bottom: 0;
+}
+
+.admin__hours-row .field input {
+  inline-size: 9rem;
+}
+
+.admin__hours-row .admin__check {
+  min-height: 2.75rem;
+}

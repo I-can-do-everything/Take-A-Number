@@ -33,6 +33,8 @@ export async function wipe(): Promise<void> {
     'staff',
     'counter_service',
     'counter',
+    'opening_hours',
+    'hours_exception',
     'location',
     'service',
     'business',

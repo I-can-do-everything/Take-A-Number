@@ -13,6 +13,8 @@ export interface AdminLocation {
 export interface AdminLocationSummary extends AdminLocation {
   services: number;
   counters: number;
+  /** Whether the door is open right now, from the weekly pattern. */
+  openNow: boolean;
 }
 
 export interface AdminService {
@@ -39,6 +41,19 @@ export interface AdminDetail {
   counters: AdminCounter[];
 }
 
+export interface AdminHours {
+  timeZone: string;
+  days: { weekday: number; opensAt: number; closesAt: number }[];
+  exceptions: {
+    date: string;
+    closed: boolean;
+    opensAt: number | null;
+    closesAt: number | null;
+  }[];
+  openNow: boolean;
+  closedUntil: string | null;
+}
+
 export function message(error: unknown): string {
   return error instanceof ApiError ? error.message : 'That did not work. Try again.';
 }
@@ -54,6 +69,9 @@ export function AdminNav() {
       </Link>
       <Link to="/admin/counters" activeProps={{ 'aria-current': 'page' }}>
         Counters
+      </Link>
+      <Link to="/admin/hours" activeProps={{ 'aria-current': 'page' }}>
+        Hours
       </Link>
     </nav>
   );

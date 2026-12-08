@@ -25,6 +25,7 @@ export const en = {
   'join.showNumber': 'Show my number',
   'join.closedTitle': 'This location is closed',
   'join.closedLede': 'It takes numbers again during opening hours.',
+  'join.closedAt': 'It opens at {when}.',
   'join.back': 'Back to the start',
 
   'ticket.eyebrow': 'Ticket',

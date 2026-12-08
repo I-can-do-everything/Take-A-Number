@@ -1,11 +1,19 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import {
+  type DayException,
+  type DayHours,
+  type HoursPattern,
+  isOpenAt,
+  nextOpeningCopy,
+} from '../../core/hours';
+import { dayKey } from '../../core/queue';
 import { isTimeZone, slugify, uniqueSlug } from '../../core/setup';
 import type { AppBindings } from '../env';
 import { recordAudit } from '../lib/audit';
 import { requireRole } from '../middleware/auth';
 import { askObject } from '../queue/client';
-import { loadLocationConfig } from '../queue/config';
+import { loadHoursPattern, loadLocationConfig } from '../queue/config';
 import type { CommandReply } from '../queue/protocol';
 
 /**
@@ -52,6 +60,47 @@ const counterBody = z.object({
 
 const counterUpdateBody = counterBody.extend({ open: z.boolean() });
 
+const minuteSchema = z.number().int().min(0).max(1_440);
+
+const hoursBody = z.object({
+  days: z
+    .array(
+      z
+        .object({
+          weekday: z.number().int().min(0).max(6),
+          opensAt: minuteSchema.max(1_439),
+          closesAt: minuteSchema.min(1),
+        })
+        .refine((day) => day.closesAt > day.opensAt, {
+          message: 'A day must end after it starts.',
+        }),
+    )
+    .max(7)
+    .refine((days) => new Set(days.map((day) => day.weekday)).size === days.length, {
+      message: 'A weekday can only appear once.',
+    }),
+  exceptions: z
+    .array(
+      z
+        .object({
+          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          closed: z.boolean(),
+          opensAt: minuteSchema.nullable(),
+          closesAt: minuteSchema.nullable(),
+        })
+        .refine(
+          (row) =>
+            row.closed ||
+            (row.opensAt !== null && row.closesAt !== null && row.closesAt > row.opensAt),
+          { message: 'An open exception needs a start and a later end.' },
+        ),
+    )
+    .max(120)
+    .refine((rows) => new Set(rows.map((row) => row.date)).size === rows.length, {
+      message: 'A date can only appear once.',
+    }),
+});
+
 interface LocationRow {
   id: string;
   name: string;
@@ -76,6 +125,69 @@ interface CounterRow {
   name: string;
   open: number;
   position: number;
+}
+
+/** Every location's hours in two reads, so the list is not a query per row. */
+async function hoursByLocation(
+  db: D1Database,
+  businessId: string,
+): Promise<Map<string, HoursPattern>> {
+  const { results: days } = await db
+    .prepare(
+      `SELECT h.location_id, h.weekday, h.opens_at, h.closes_at
+         FROM opening_hours h
+         JOIN location l ON l.id = h.location_id
+        WHERE h.business_id = ? AND l.archived_at IS NULL`,
+    )
+    .bind(businessId)
+    .all<{
+      location_id: string;
+      weekday: number;
+      opens_at: number;
+      closes_at: number;
+    }>();
+
+  const from = dayKey(Date.now() - 2 * 86_400_000, 'UTC');
+  const { results: exceptions } = await db
+    .prepare(
+      `SELECT e.location_id, e.date, e.closed, e.opens_at, e.closes_at
+         FROM hours_exception e
+         JOIN location l ON l.id = e.location_id
+        WHERE e.business_id = ? AND l.archived_at IS NULL AND e.date >= ?`,
+    )
+    .bind(businessId, from)
+    .all<{
+      location_id: string;
+      date: string;
+      closed: number;
+      opens_at: number | null;
+      closes_at: number | null;
+    }>();
+
+  const map = new Map<string, { days: DayHours[]; exceptions: DayException[] }>();
+  const patternOf = (locationId: string): { days: DayHours[]; exceptions: DayException[] } => {
+    const held = map.get(locationId) ?? { days: [], exceptions: [] };
+    map.set(locationId, held);
+    return held;
+  };
+
+  for (const row of days) {
+    patternOf(row.location_id).days.push({
+      weekday: row.weekday,
+      opensAt: row.opens_at,
+      closesAt: row.closes_at,
+    });
+  }
+  for (const row of exceptions) {
+    patternOf(row.location_id).exceptions.push({
+      date: row.date,
+      closed: row.closed === 1,
+      opensAt: row.opens_at,
+      closesAt: row.closes_at,
+    });
+  }
+
+  return map;
 }
 
 function mapLocation(row: LocationRow) {
@@ -180,11 +292,16 @@ adminRoutes.get('/admin/locations', requireRole('owner', 'manager'), async (c) =
     .bind(principal.businessId)
     .all<LocationRow & { services: number; counters: number }>();
 
+  const hours = await hoursByLocation(c.env.DB, principal.businessId);
+  const now = Date.now();
+
   return c.json({
     locations: results.map((row) => ({
       ...mapLocation(row),
       services: row.services,
       counters: row.counters,
+      // Hours change nothing until a pattern exists, so this is honest either way.
+      openNow: isOpenAt(now, row.time_zone, hours.get(row.id) ?? { days: [], exceptions: [] }),
     })),
   });
 });
@@ -635,3 +752,104 @@ adminRoutes.post('/admin/counters/:counterId', requireRole('owner', 'manager'), 
 
   return c.json({ ok: true });
 });
+
+/** The weekly pattern, the exceptions around today, and whether the door is open. */
+adminRoutes.get(
+  '/admin/locations/:locationId/hours',
+  requireRole('owner', 'manager'),
+  async (c) => {
+    const principal = c.get('principal');
+    if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
+
+    const location = await locationInBusiness(
+      c.env.DB,
+      principal.businessId,
+      c.req.param('locationId'),
+    );
+    if (!location) return c.json({ error: 'No such location.' }, 404);
+
+    const pattern = await loadHoursPattern(c.env.DB, location.id, location.time_zone, '0000-01-01');
+    const now = Date.now();
+    const openNow = isOpenAt(now, location.time_zone, pattern);
+
+    return c.json({
+      timeZone: location.time_zone,
+      days: pattern.days,
+      exceptions: pattern.exceptions,
+      openNow,
+      closedUntil: openNow ? null : nextOpeningCopy(now, location.time_zone, pattern),
+    });
+  },
+);
+
+/**
+ * The pattern is saved whole rather than a day at a time: a week with a hole in
+ * it is a closed day, and a half-saved week would close the door by accident.
+ */
+adminRoutes.post(
+  '/admin/locations/:locationId/hours',
+  requireRole('owner', 'manager'),
+  async (c) => {
+    const principal = c.get('principal');
+    if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
+
+    const { success } = await c.env.WRITE_LIMIT.limit({ key: principal.staffId });
+    if (!success) return c.json({ error: 'That was a lot of actions. Wait a minute.' }, 429);
+
+    const parsed = hoursBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) {
+      return c.json({ error: 'Check the opening and closing times, then try again.' }, 400);
+    }
+
+    const location = await locationInBusiness(
+      c.env.DB,
+      principal.businessId,
+      c.req.param('locationId'),
+    );
+    if (!location) return c.json({ error: 'No such location.' }, 404);
+
+    const statements = [
+      c.env.DB.prepare('DELETE FROM opening_hours WHERE location_id = ?').bind(location.id),
+      c.env.DB.prepare('DELETE FROM hours_exception WHERE location_id = ?').bind(location.id),
+      ...parsed.data.days.map((day) =>
+        c.env.DB.prepare(
+          `INSERT INTO opening_hours (id, business_id, location_id, weekday, opens_at, closes_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          crypto.randomUUID(),
+          principal.businessId,
+          location.id,
+          day.weekday,
+          day.opensAt,
+          day.closesAt,
+        ),
+      ),
+      ...parsed.data.exceptions.map((row) =>
+        c.env.DB.prepare(
+          `INSERT INTO hours_exception (id, business_id, location_id, date, closed, opens_at, closes_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          crypto.randomUUID(),
+          principal.businessId,
+          location.id,
+          row.date,
+          row.closed ? 1 : 0,
+          row.opensAt,
+          row.closesAt,
+        ),
+      ),
+    ];
+    await c.env.DB.batch(statements);
+
+    await recordAudit(c.env.DB, {
+      businessId: principal.businessId,
+      actorStaffId: principal.staffId,
+      action: 'location.hours_updated',
+      targetType: 'location',
+      targetId: location.id,
+      metadata: { days: parsed.data.days.length, exceptions: parsed.data.exceptions.length },
+    });
+
+    return c.json({ ok: true });
+  },
+);

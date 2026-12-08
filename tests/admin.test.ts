@@ -1,5 +1,7 @@
 import { env, SELF } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { weekdayOf } from '../src/core/hours';
+import { dayKey } from '../src/core/queue';
 import { migrate, ORIGIN, postJson, seedBusiness, wipe } from './helpers';
 import { addService, type Fixture, join, seedLocation } from './queue/queue-fixture';
 
@@ -11,6 +13,20 @@ interface Summary {
   joinCode: string;
   services: number;
   counters: number;
+  openNow: boolean;
+}
+
+interface HoursBody {
+  timeZone: string;
+  days: { weekday: number; opensAt: number; closesAt: number }[];
+  exceptions: {
+    date: string;
+    closed: boolean;
+    opensAt: number | null;
+    closesAt: number | null;
+  }[];
+  openNow: boolean;
+  closedUntil: string | null;
 }
 
 interface Detail {
@@ -338,6 +354,98 @@ describe('counters', () => {
     );
     expect(closed.status).toBe(200);
     expect((await detail(fixture)).counters[0]?.open).toBe(false);
+  });
+});
+
+describe('opening hours', () => {
+  it('saves a week and an exception, and reads them back', async () => {
+    const fixture = await seedLocation('manager');
+
+    // A single day that is not today, so the test does not depend on the hour.
+    const today = weekdayOf(dayKey(Date.now(), 'UTC'));
+    const other = (today + 2) % 7;
+
+    const saved = await admin(fixture, `/locations/${fixture.locationId}/hours`, {
+      days: [
+        { weekday: other, opensAt: 540, closesAt: 1_020 },
+        { weekday: (other + 1) % 7, opensAt: 600, closesAt: 1_080 },
+      ],
+      exceptions: [{ date: '2026-12-25', closed: true, opensAt: null, closesAt: null }],
+    });
+    expect(saved.status).toBe(200);
+
+    const shown = (await (
+      await get(`/api/admin/locations/${fixture.locationId}/hours`, fixture.cookie)
+    ).json()) as HoursBody;
+
+    expect(shown.timeZone).toBe('UTC');
+    expect(shown.days).toHaveLength(2);
+    expect(shown.days).toEqual(
+      expect.arrayContaining([
+        { weekday: other, opensAt: 540, closesAt: 1_020 },
+        { weekday: (other + 1) % 7, opensAt: 600, closesAt: 1_080 },
+      ]),
+    );
+    expect(shown.exceptions).toEqual([
+      { date: '2026-12-25', closed: true, opensAt: null, closesAt: null },
+    ]);
+
+    expect(shown.openNow).toBe(false);
+    expect(shown.closedUntil).toMatch(/^\d{1,2}:\d{2} (on \w+|today)$/);
+  });
+
+  it('refuses a week where a day ends before it starts', async () => {
+    const fixture = await seedLocation('manager');
+
+    for (const days of [
+      [{ weekday: 1, opensAt: 1_020, closesAt: 540 }],
+      [
+        { weekday: 1, opensAt: 540, closesAt: 1_020 },
+        { weekday: 1, opensAt: 600, closesAt: 700 },
+      ],
+      [{ weekday: 9, opensAt: 540, closesAt: 1_020 }],
+    ]) {
+      const refused = await admin(fixture, `/locations/${fixture.locationId}/hours`, {
+        days,
+        exceptions: [],
+      });
+      expect(refused.status).toBe(400);
+    }
+  });
+
+  it('closes the door for the day and refuses a join', async () => {
+    const fixture = await seedLocation('manager');
+    const today = dayKey(Date.now(), 'UTC');
+
+    const saved = await admin(fixture, `/locations/${fixture.locationId}/hours`, {
+      days: [],
+      exceptions: [{ date: today, closed: true, opensAt: null, closesAt: null }],
+    });
+    expect(saved.status).toBe(200);
+
+    const list = (await (await get('/api/admin/locations', fixture.cookie)).json()) as {
+      locations: Summary[];
+    };
+    expect(list.locations[0]?.openNow).toBe(false);
+
+    const info = (await (await get(`/api/join/${fixture.joinCode}`)).json()) as {
+      locationOpen: boolean;
+    };
+    expect(info.locationOpen).toBe(false);
+
+    const refused = await join(fixture);
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { error: string }).error).toBe('This location is closed.');
+  });
+
+  it('refuses hours from an agent', async () => {
+    const fixture = await seedLocation('agent');
+
+    const response = await admin(fixture, `/locations/${fixture.locationId}/hours`, {
+      days: [],
+      exceptions: [],
+    });
+    expect(response.status).toBe(403);
   });
 });
 

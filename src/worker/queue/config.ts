@@ -1,4 +1,6 @@
+import { type DayException, type DayHours, type HoursPattern, isOpenAt } from '../../core/hours';
 import type { CounterState } from '../../core/queue';
+import { dayKey } from '../../core/queue';
 import type { LocationConfig } from './protocol';
 
 export interface LoadedLocation {
@@ -6,6 +8,48 @@ export interface LoadedLocation {
   name: string;
   joinCode: string;
   config: LocationConfig;
+}
+
+/**
+ * The weekly pattern and the exceptions around today. An exception from last
+ * year can never matter again, so the read is bounded by the local day.
+ */
+export async function loadHoursPattern(
+  db: D1Database,
+  locationId: string,
+  timeZone: string,
+  from = dayKey(Date.now() - 86_400_000, timeZone),
+): Promise<HoursPattern> {
+  const { results: days } = await db
+    .prepare(
+      'SELECT weekday, opens_at, closes_at FROM opening_hours WHERE location_id = ? ORDER BY weekday',
+    )
+    .bind(locationId)
+    .all<{ weekday: number; opens_at: number; closes_at: number }>();
+
+  const { results: exceptions } = await db
+    .prepare(
+      `SELECT date, closed, opens_at, closes_at
+         FROM hours_exception
+        WHERE location_id = ? AND date >= ?
+        ORDER BY date`,
+    )
+    .bind(locationId, from)
+    .all<{ date: string; closed: number; opens_at: number | null; closes_at: number | null }>();
+
+  return {
+    days: days.map(
+      (row): DayHours => ({ weekday: row.weekday, opensAt: row.opens_at, closesAt: row.closes_at }),
+    ),
+    exceptions: exceptions.map(
+      (row): DayException => ({
+        date: row.date,
+        closed: row.closed === 1,
+        opensAt: row.opens_at,
+        closesAt: row.closes_at,
+      }),
+    ),
+  };
 }
 
 /**
@@ -74,6 +118,8 @@ export async function loadLocationConfig(
     counters.set(row.id, counter);
   }
 
+  const hours = await loadHoursPattern(db, location.id, location.time_zone);
+
   return {
     businessId: location.business_id,
     name: location.name,
@@ -81,8 +127,8 @@ export async function loadLocationConfig(
     config: {
       locationId: location.id,
       timeZone: location.time_zone,
-      // Opening hours are a later phase, so a location is open until they exist.
-      locationOpen: true,
+      // Opening hours decide this, and a location that has not set any is open.
+      locationOpen: isOpenAt(Date.now(), location.time_zone, hours),
       services: services.map((row) => ({
         id: row.id,
         name: row.name,

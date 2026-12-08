@@ -1,12 +1,13 @@
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
+import { nextOpeningCopy } from '../../core/hours';
 import { estimateCopy, waitEstimate } from '../../core/queue';
 import type { AppBindings, Env } from '../env';
 import { readTicketToken } from '../lib/ticket-cookie';
 import { ticketTokenSchema, verifyToken } from '../lib/tokens';
 import { isSameOrigin } from '../middleware/origin';
 import { askObject, encodeJson } from '../queue/client';
-import { loadLocationConfig, locationByJoinCode } from '../queue/config';
+import { loadHoursPattern, loadLocationConfig, locationByJoinCode } from '../queue/config';
 import type { QueueSnapshot, TicketReply } from '../queue/protocol';
 
 interface Owner {
@@ -96,9 +97,19 @@ ticketRoutes.get('/join/:joinCode', async (c) => {
       };
     });
 
+  // A closed door is only useful with the hour it opens, so the copy says when.
+  const closedUntil = snapshot.locationOpen
+    ? null
+    : nextOpeningCopy(
+        Date.now(),
+        location.config.timeZone,
+        await loadHoursPattern(c.env.DB, locationId, location.config.timeZone),
+      );
+
   return c.json({
     location: { name: location.name, joinCode: location.joinCode },
     locationOpen: snapshot.locationOpen,
+    closedUntil,
     services,
   });
 });
