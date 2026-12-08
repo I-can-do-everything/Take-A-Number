@@ -1,4 +1,10 @@
-import { createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+  redirect,
+} from '@tanstack/react-router';
 import { Console } from './routes/console';
 import { Display } from './routes/display';
 import { Home } from './routes/home';
@@ -64,6 +70,33 @@ const setupRoute = createRoute({
   component: Setup,
 });
 
+/** The admin screens are split out, so a customer never downloads them. */
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin',
+  beforeLoad: () => {
+    throw redirect({ to: '/admin/locations' });
+  },
+});
+
+const adminLocationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/locations',
+  component: lazyRouteComponent(() => import('./routes/admin-locations'), 'AdminLocations'),
+});
+
+const adminServicesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/services',
+  component: lazyRouteComponent(() => import('./routes/admin-services'), 'AdminServices'),
+});
+
+const adminCountersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/counters',
+  component: lazyRouteComponent(() => import('./routes/admin-counters'), 'AdminCounters'),
+});
+
 /** A customer lands on the join code itself, which is what the poster shows. */
 const joinRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -109,6 +142,10 @@ const routeTree = rootRoute.addChildren([
   consoleRoute,
   signInRoute,
   setupRoute,
+  adminRoute,
+  adminLocationsRoute,
+  adminServicesRoute,
+  adminCountersRoute,
   tokensRoute,
   inviteRoute,
   joinRoute,

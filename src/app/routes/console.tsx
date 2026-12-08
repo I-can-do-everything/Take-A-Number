@@ -450,6 +450,11 @@ export function Console() {
           >
             Print the poster
           </a>
+          {mayPause ? (
+            <a className="button button--quiet" href="/admin/locations">
+              Admin
+            </a>
+          ) : null}
           {pairCode ? (
             <p className="console__hint">
               Code <strong>{pairCode}</strong>. Enter it on the display within two minutes.

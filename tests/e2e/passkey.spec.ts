@@ -177,6 +177,33 @@ test('one person can set up the business, sign in, invite someone and recover', 
     expect(queue.waiting.find((row) => row.number === 'A-003')?.firstName).toBe('Rae');
   });
 
+  await test.step('the owner sets up the first counter in admin', async () => {
+    await page.goto('/admin/locations');
+    await expect(page.getByRole('heading', { name: 'Locations' })).toBeVisible();
+    await expect(page.getByText('barrow-street')).toBeVisible();
+    await scan(page);
+
+    await page.goto('/admin/services');
+    await expect(page.getByRole('heading', { name: 'Services' })).toBeVisible();
+    await expect(page.getByLabel('Prefix').first()).toHaveValue('A');
+    await scan(page);
+
+    await page.goto('/admin/counters');
+    await expect(page.getByRole('heading', { name: 'Counters' })).toBeVisible();
+    await expect(page.getByText('No counter is set up yet.')).toBeVisible();
+    await scan(page);
+
+    await page.getByLabel('Name').fill('Chair 1');
+    await page.getByLabel('Haircut').check();
+    await page.getByRole('button', { name: 'Add the counter' }).click();
+    await expect(page.getByText('Added Chair 1.')).toBeVisible();
+
+    // It starts closed, and the console sees it on its next read.
+    await page.goto('/console');
+    await expect(page.getByRole('button', { name: 'Open Chair 1' })).toBeVisible();
+    await scan(page);
+  });
+
   await test.step('the poster for the door prints the join code', async () => {
     const posterContext = await browser.newContext({ viewport: { width: 900, height: 1200 } });
     const poster = await posterContext.newPage();
