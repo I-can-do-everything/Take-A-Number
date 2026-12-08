@@ -169,4 +169,45 @@ describe('the nightly roll-up', () => {
     const old = await env.DB.prepare('SELECT id FROM ticket WHERE id = ?').bind('old').first();
     expect(old).toBeNull();
   });
+
+  it('puts a ticket on the day it finished, on the screen and in the roll-up', async () => {
+    const fixture = await seedLocation('manager');
+    const now = Date.now();
+    const issued = now - 2 * 86_400_000;
+
+    await env.DB.prepare(
+      `INSERT INTO ticket
+         (id, business_id, location_id, service_id, number, number_int, counter_id, state,
+          source, first_name, issued_at, called_at, served_at, finished_at,
+          wait_seconds, service_seconds, transfer_to_ticket_id, late)
+       VALUES (?, ?, ?, ?, 'A-001', 1, ?, 'served', 'qr', NULL, ?, ?, ?, ?, 120, 600, NULL, 0)`,
+    )
+      .bind(
+        crypto.randomUUID(),
+        fixture.businessId,
+        fixture.locationId,
+        fixture.serviceId,
+        fixture.counterId,
+        issued,
+        now - 3_600_000,
+        now - 3_600_000,
+        now,
+      )
+      .run();
+
+    // The screen counts it once, today.
+    const body = await report(fixture);
+    expect(body.report.trend.find((row) => row.day === body.report.window.to)?.served).toBe(1);
+    expect(body.report.trend.reduce((sum, row) => sum + row.served, 0)).toBe(1);
+
+    // The roll-up files it under the same day, not the day it was issued.
+    await runNightly(env as unknown as Env, now + 86_400_000);
+    const { results } = await env.DB.prepare(
+      'SELECT day, served, no_shows FROM analytics_daily WHERE service_id = ?',
+    )
+      .bind(fixture.serviceId)
+      .all<{ day: string; served: number; no_shows: number }>();
+
+    expect(results).toEqual([{ day: body.report.window.to, served: 1, no_shows: 0 }]);
+  });
 });

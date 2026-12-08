@@ -41,7 +41,7 @@ describe('role matrix', () => {
   it('refuses every protected route without a session', async () => {
     expect((await get('/api/me')).status).toBe(401);
     expect((await get('/api/staff')).status).toBe(401);
-    expect((await get('/api/analytics/summary')).status).toBe(401);
+    expect((await get('/api/admin/analytics?locationId=none')).status).toBe(401);
     expect((await get('/api/admin/locations')).status).toBe(401);
     expect((await post('/api/staff/invite', undefined, { role: 'agent' })).status).toBe(401);
   });
@@ -63,9 +63,12 @@ describe('role matrix', () => {
   });
 
   it('allows analytics for owners and managers only', async () => {
-    expect((await get('/api/analytics/summary', businessA.owner.cookie)).status).toBe(200);
-    expect((await get('/api/analytics/summary', businessA.manager.cookie)).status).toBe(200);
-    expect((await get('/api/analytics/summary', businessA.agent.cookie)).status).toBe(403);
+    // An owner gets past the role check and stops at the location lookup, since
+    // these businesses hold no location yet.
+    const path = '/api/admin/analytics?locationId=none';
+    expect((await get(path, businessA.owner.cookie)).status).toBe(404);
+    expect((await get(path, businessA.manager.cookie)).status).toBe(404);
+    expect((await get(path, businessA.agent.cookie)).status).toBe(403);
   });
 
   it('allows admin configuration for owners and managers only', async () => {
@@ -99,16 +102,6 @@ describe('role matrix', () => {
     for (const member of body.staff) {
       expect(member.name.startsWith('Delta')).toBe(true);
     }
-  });
-
-  it('keeps analytics scoped to the session business', async () => {
-    await SELF.fetch('https://take-a-number.test/api/analytics/summary', {
-      headers: { Cookie: businessA.owner.cookie },
-    });
-
-    const response = await get('/api/analytics/summary', businessB.cookie);
-    const body = (await response.json()) as { finished: number };
-    expect(body.finished).toBe(0);
   });
 
   it('refuses a session whose token was never issued', async () => {

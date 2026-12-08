@@ -55,10 +55,14 @@ export async function runNightly(env: Env, now = Date.now()): Promise<void> {
     const from = startOfLocalDay(yesterday, location.time_zone);
     const to = startOfLocalDay(dayKey(now, location.time_zone), location.time_zone);
 
+    // A ticket belongs to the day it finished, which is the day the analytics
+    // screen groups it under. Everything finished yesterday is in D1 by the
+    // time this runs, so the roll-up is complete and not a snapshot of a day
+    // that is still moving.
     const { results: rows } = await env.DB.prepare(
       `SELECT service_id, state, served_at, wait_seconds, service_seconds
          FROM ticket
-        WHERE location_id = ? AND issued_at >= ? AND issued_at < ?`,
+        WHERE location_id = ? AND finished_at >= ? AND finished_at < ?`,
     )
       .bind(location.id, from, to)
       .all<DayRow>();
@@ -97,6 +101,8 @@ export async function runNightly(env: Env, now = Date.now()): Promise<void> {
       const count = (state: DayRow['state']) =>
         serviceRows.filter((row) => row.state === state).length;
 
+      // `issued` is the count of tickets whose day this is: every ticket that
+      // finished that day, whatever day it was issued on.
       await env.DB.prepare(
         `INSERT INTO analytics_daily
            (business_id, location_id, service_id, day, issued, served, no_shows, leaves, transfers,

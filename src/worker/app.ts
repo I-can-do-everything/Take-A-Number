@@ -153,38 +153,6 @@ export function createApp() {
     return c.json({ token, link: `/invite/${token}`, expiresAt: exp }, 201);
   });
 
-  app.get('/api/analytics/summary', requireRole('owner', 'manager'), async (c) => {
-    const principal = c.get('principal');
-    if (!principal) return c.json({ error: 'Sign in to continue.' }, 401);
-
-    const row = await c.env.DB.prepare(
-      `SELECT
-         COUNT(*) AS finished,
-         SUM(CASE WHEN state = 'served' THEN 1 ELSE 0 END) AS served,
-         SUM(CASE WHEN state = 'no_show' THEN 1 ELSE 0 END) AS no_shows,
-         SUM(CASE WHEN state = 'left' THEN 1 ELSE 0 END) AS leaves,
-         SUM(CASE WHEN state = 'transferred' THEN 1 ELSE 0 END) AS transfers
-       FROM ticket
-       WHERE business_id = ?`,
-    )
-      .bind(principal.businessId)
-      .first<{
-        finished: number;
-        served: number | null;
-        no_shows: number | null;
-        leaves: number | null;
-        transfers: number | null;
-      }>();
-
-    return c.json({
-      finished: row?.finished ?? 0,
-      served: row?.served ?? 0,
-      noShows: row?.no_shows ?? 0,
-      leaves: row?.leaves ?? 0,
-      transfers: row?.transfers ?? 0,
-    });
-  });
-
   app.notFound((c) => c.json({ error: 'No such route.' }, 404));
   app.onError((error, c) => {
     // The message can hold a person's text, so it never reaches the client.

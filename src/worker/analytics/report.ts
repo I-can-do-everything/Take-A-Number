@@ -103,6 +103,8 @@ export async function buildReport(
   const fromDate = dayKey(now - (options.days - 1) * 86_400_000, options.timeZone);
   const from = startOfLocalDay(fromDate, options.timeZone);
 
+  // A ticket belongs to the day it finished. The nightly roll-up uses the
+  // same rule, so a day on this screen is the day a day in the history is.
   const { results: rows } = await db
     .prepare(
       `SELECT state, counter_id, issued_at, served_at, finished_at, wait_seconds, service_seconds
