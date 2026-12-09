@@ -116,16 +116,68 @@ export async function buildReport(
     .bind(options.businessId, options.locationId, from)
     .all<TicketRow>();
 
+  // Days whose live tickets were trimmed by the two-year retention still have
+  // a row in analytics_daily, so read them too. A day that still has live
+  // tickets wins, because it carries the detail (wait buckets, hours, counters)
+  // that the roll-up does not keep.
+  const toDay = to;
+  const { results: dailyRows } = await db
+    .prepare(
+      `SELECT day, issued, served, no_shows, leaves, transfers
+         FROM analytics_daily
+        WHERE location_id = ? AND day >= ? AND day <= ?`,
+    )
+    .bind(options.locationId, fromDate, toDay)
+    .all<{
+      day: string;
+      issued: number;
+      served: number;
+      no_shows: number;
+      leaves: number;
+      transfers: number;
+    }>();
+
+  const liveDays = new Set(rows.map((row) => dayKey(row.finished_at, options.timeZone)));
+  const fallbackByDay = new Map<
+    string,
+    { issued: number; served: number; noShows: number; leaves: number; transfers: number }
+  >();
+  for (const daily of dailyRows) {
+    if (liveDays.has(daily.day)) continue;
+    const current = fallbackByDay.get(daily.day) ?? {
+      issued: 0,
+      served: 0,
+      noShows: 0,
+      leaves: 0,
+      transfers: 0,
+    };
+    current.issued += daily.issued;
+    current.served += daily.served;
+    current.noShows += daily.no_shows;
+    current.leaves += daily.leaves;
+    current.transfers += daily.transfers;
+    fallbackByDay.set(daily.day, current);
+  }
+
+  const fallbackTotals = { issued: 0, served: 0, noShows: 0, leaves: 0, transfers: 0 };
+  for (const value of fallbackByDay.values()) {
+    fallbackTotals.issued += value.issued;
+    fallbackTotals.served += value.served;
+    fallbackTotals.noShows += value.noShows;
+    fallbackTotals.leaves += value.leaves;
+    fallbackTotals.transfers += value.transfers;
+  }
   const { results: counters } = await db
     .prepare('SELECT id, name FROM counter WHERE location_id = ? ORDER BY position, name')
     .bind(options.locationId)
     .all<{ id: string; name: string }>();
 
-  const finished = rows.length;
-  const served = rows.filter((row) => row.state === 'served').length;
-  const noShows = rows.filter((row) => row.state === 'no_show').length;
-  const leaves = rows.filter((row) => row.state === 'left').length;
-  const transfers = rows.filter((row) => row.state === 'transferred').length;
+  const finished = rows.length + fallbackTotals.issued;
+  const served = rows.filter((row) => row.state === 'served').length + fallbackTotals.served;
+  const noShows = rows.filter((row) => row.state === 'no_show').length + fallbackTotals.noShows;
+  const leaves = rows.filter((row) => row.state === 'left').length + fallbackTotals.leaves;
+  const transfers =
+    rows.filter((row) => row.state === 'transferred').length + fallbackTotals.transfers;
 
   const waits = rows.flatMap((row) => (row.wait_seconds === null ? [] : [row.wait_seconds]));
   const services = rows.flatMap((row) =>
@@ -166,16 +218,27 @@ export async function buildReport(
   for (let offset = options.days - 1; offset >= 0; offset -= 1) {
     const day = dayKey(now - offset * 86_400_000, options.timeZone);
     const onDay = rows.filter((row) => dayKey(row.finished_at, options.timeZone) === day);
-    const dayServed = onDay.filter((row) => row.state === 'served').length;
-    const dayNoShows = onDay.filter((row) => row.state === 'no_show').length;
-    const dayLeaves = onDay.filter((row) => row.state === 'left').length;
+    const fallback = fallbackByDay.get(day);
+    const dayServed =
+      onDay.length > 0
+        ? onDay.filter((row) => row.state === 'served').length
+        : (fallback?.served ?? 0);
+    const dayNoShows =
+      onDay.length > 0
+        ? onDay.filter((row) => row.state === 'no_show').length
+        : (fallback?.noShows ?? 0);
+    const dayLeaves =
+      onDay.length > 0
+        ? onDay.filter((row) => row.state === 'left').length
+        : (fallback?.leaves ?? 0);
+    const dayFinished = onDay.length > 0 ? onDay.length : (fallback?.issued ?? 0);
     trend.push({
       day,
       served: dayServed,
       noShows: dayNoShows,
       leaves: dayLeaves,
-      noShowRate: rate(dayNoShows, onDay.length),
-      leaveRate: rate(dayLeaves, onDay.length),
+      noShowRate: rate(dayNoShows, dayFinished),
+      leaveRate: rate(dayLeaves, dayFinished),
     });
   }
 

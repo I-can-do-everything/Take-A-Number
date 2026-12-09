@@ -170,6 +170,43 @@ describe('the nightly roll-up', () => {
     expect(old).toBeNull();
   });
 
+  it('shows days that have aged out of the live tickets from the roll-up', async () => {
+    const fixture = await seedLocation('manager');
+    const now = Date.now();
+    const yesterday = now - 86_400_000;
+
+    await env.DB.prepare(
+      `INSERT INTO ticket
+         (id, business_id, location_id, service_id, number, number_int, counter_id, state,
+          source, first_name, issued_at, called_at, served_at, finished_at,
+          wait_seconds, service_seconds, transfer_to_ticket_id, late)
+       VALUES (?, ?, ?, ?, 'A-001', 1, ?, 'served', 'qr', NULL, ?, ?, ?, ?, 120, 600, NULL, 0)`,
+    )
+      .bind(
+        crypto.randomUUID(),
+        fixture.businessId,
+        fixture.locationId,
+        fixture.serviceId,
+        fixture.counterId,
+        yesterday - 3_600_000,
+        yesterday - 3_480_000,
+        yesterday - 3_480_000,
+        yesterday,
+      )
+      .run();
+
+    await runNightly(env as unknown as Env, now);
+
+    // Simulate the two-year retention having removed the live ticket.
+    await env.DB.prepare('DELETE FROM ticket WHERE location_id = ?').bind(fixture.locationId).run();
+
+    const body = await report(fixture);
+    expect(body.report.empty).toBe(false);
+    expect(body.report.totals.finished).toBe(1);
+    expect(body.report.totals.served).toBe(1);
+    expect(body.report.trend.some((row) => row.served === 1)).toBe(true);
+  });
+
   it('puts a ticket on the day it finished, on the screen and in the roll-up', async () => {
     const fixture = await seedLocation('manager');
     const now = Date.now();
