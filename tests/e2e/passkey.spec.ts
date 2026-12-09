@@ -48,6 +48,9 @@ test('one person can set up the business, sign in, invite someone and recover', 
   page,
   browser,
 }) => {
+  // The journey visits every admin page and runs axe on each, so it needs more
+  // than the default thirty seconds.
+  test.setTimeout(180_000);
   await withVirtualAuthenticator(page);
 
   let recoveryCodes: string[] = [];
@@ -204,6 +207,120 @@ test('one person can set up the business, sign in, invite someone and recover', 
     await scan(page);
   });
 
+  await test.step('the owner reads the overview', async () => {
+    await page.goto('/admin/overview');
+    await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Barrow Street' })).toBeVisible();
+    await expect(page.getByText('Served today')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open the console' })).toBeVisible();
+    await scan(page);
+  });
+
+  await test.step('the owner opens the analytics screen', async () => {
+    await page.goto('/admin/analytics');
+    await expect(page.getByRole('heading', { name: 'Analytics' })).toBeVisible();
+    await expect(page.getByLabel('Window')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Export CSV' })).toBeVisible();
+    await scan(page);
+  });
+
+  await test.step('the owner sets the opening hours for the whole week', async () => {
+    await page.goto('/admin/hours');
+    await expect(page.getByRole('heading', { name: 'Hours' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Opening hours' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'The week' })).toBeVisible();
+
+    // Every day is open all day, so this save cannot close the door for the
+    // steps that follow, whatever hour the test runs at.
+    const weekdays = [
+      ['Monday', 1],
+      ['Tuesday', 2],
+      ['Wednesday', 3],
+      ['Thursday', 4],
+      ['Friday', 5],
+      ['Saturday', 6],
+      ['Sunday', 0],
+    ] as const;
+    for (const [name, weekday] of weekdays) {
+      await page.getByLabel(name, { exact: true }).check();
+      await page.locator(`#opens-${weekday}`).fill('00:00');
+      await page.locator(`#closes-${weekday}`).fill('23:59');
+    }
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+    await scan(page);
+  });
+
+  await test.step('the owner reads the staff page', async () => {
+    await page.goto('/admin/staff');
+    await expect(page.getByRole('heading', { name: 'Staff' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Murtaza Qureshi' })).toBeVisible();
+    await expect(page.getByText('The last owner cannot step down.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Invite someone' })).toBeVisible();
+    await scan(page);
+  });
+
+  await test.step('the owner asks for a display pairing code', async () => {
+    await page.goto('/admin/displays');
+    await expect(page.getByRole('heading', { name: 'Displays' })).toBeVisible();
+    await expect(page.getByText('No screen is paired to this location.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Get a code' }).click();
+    const code = (await page.locator('.admin__code strong').textContent()) ?? '';
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    await scan(page);
+  });
+
+  await test.step('the owner makes and revokes an API key', async () => {
+    await page.goto('/admin/api-keys');
+    await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible();
+    await expect(page.getByText('No key has been made yet.')).toBeVisible();
+
+    await page.getByLabel('Name').fill('Booking system');
+    await page.getByRole('button', { name: 'Make the key' }).click();
+    await expect(page.getByText(/Copy this now/)).toBeVisible();
+
+    // The key is shown once and the table keeps only the recognisable prefix.
+    const prefix = (await page.locator('table code').first().textContent()) ?? '';
+    expect(prefix).toMatch(/^tan_[A-Za-z0-9]+$/);
+    await scan(page);
+
+    await page.getByRole('button', { name: 'Revoke' }).click();
+    await expect(
+      page.getByText('Revoked. Anything using that key stops working now.'),
+    ).toBeVisible();
+  });
+
+  await test.step('the owner adds and stops a webhook endpoint', async () => {
+    await page.goto('/admin/webhooks');
+    await expect(page.getByRole('heading', { name: 'Webhooks' })).toBeVisible();
+    await expect(page.getByText('No endpoint is set up yet.')).toBeVisible();
+
+    await page.getByLabel('Address').fill('https://example.com/tan');
+    await page.getByRole('checkbox', { name: 'ticket.served' }).check();
+    await page.getByRole('button', { name: 'Add the endpoint' }).click();
+
+    await expect(page.getByText(/Copy this signing secret now/)).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'https://example.com/tan' })).toBeVisible();
+    await scan(page);
+
+    await page.getByRole('button', { name: 'Stop sending' }).click();
+    await expect(page.getByText('That endpoint stopped.')).toBeVisible();
+  });
+
+  await test.step('the owner filters the audit log', async () => {
+    await page.goto('/admin/audit');
+    await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Action' })).toBeVisible();
+
+    await page.getByLabel('Action').fill('api_key');
+    await page.getByRole('button', { name: 'Show these' }).click();
+    await expect(page.getByRole('cell', { name: 'api_key.created' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: 'api_key.revoked' })).toBeVisible();
+    await scan(page);
+  });
+
   await test.step('the poster for the door prints the join code', async () => {
     const posterContext = await browser.newContext({ viewport: { width: 900, height: 1200 } });
     const poster = await posterContext.newPage();
@@ -222,6 +339,8 @@ test('one person can set up the business, sign in, invite someone and recover', 
   });
 
   await test.step('a wall display is paired and reads the board alone', async () => {
+    // The admin steps above left this tab on another page.
+    await page.goto('/console');
     await page.getByRole('button', { name: 'Pair a display' }).click();
     const code = (await page.locator('.console__pair strong').textContent()) ?? '';
     expect(code).toMatch(/^[A-Z2-9]{6}$/);
