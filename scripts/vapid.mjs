@@ -6,7 +6,7 @@ import { webcrypto } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 
 const ENV = '.env';
-const SUBJECT = 'mailto:mrforgetful.04@gmail.com';
+const SUBJECT = 'mailto:noormurtazaq@gmail.com';
 
 const held = existsSync(ENV) ? readFileSync(ENV, 'utf8') : '';
 if (/^VAPID_PRIVATE_KEY=.+$/m.test(held)) {
